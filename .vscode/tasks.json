@@ -1,0 +1,20 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run design prototype",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"--prefix",
+				"/vsls/-/design-prototype",
+				"run",
+				"dev",
+				"--",
+				"--host",
+				"0.0.0.0"
+			],
+			"isBackground": true
+		}
+	]
+}

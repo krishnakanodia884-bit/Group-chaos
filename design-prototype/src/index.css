@@ -1,0 +1,360 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Core surfaces & ink */
+  --gc-bg: #F4F6F9;
+  --gc-surface: #FFFFFF;
+  --gc-surface-subtle: #EBF0F5;
+  --gc-fg: #131B26;
+  --gc-muted-fg: #4A5668;
+  --gc-border: #D5DCE6;
+  --gc-border-strong: #7B8798;
+
+  /* Primary (Signal Cobalt) */
+  --gc-primary: #1D4ED8;
+  --gc-on-primary: #FFFFFF;
+  --gc-primary-text: #1849A9;
+  --gc-primary-soft: #E8F0FE;
+  --gc-on-primary-soft: #143D8C;
+
+  /* Semantic: schedule/venue shift (Notice Amber) */
+  --gc-shift-rail: #B8560A;
+  --gc-shift-soft: #FEF3E2;
+  --gc-shift-fg: #8A3F06;
+
+  /* Semantic: urgent / overdue / denied / destructive (Urgent Crimson) */
+  --gc-urgent: #B91C1C;
+  --gc-on-urgent: #FFFFFF;
+  --gc-urgent-soft: #FDECEC;
+  --gc-urgent-fg: #991B1B;
+
+  /* Semantic: healthy capture / granted (Captured Emerald) */
+  --gc-ok-rail: #166534;
+  --gc-ok-soft: #E7F6EC;
+  --gc-ok-fg: #14532D;
+
+  /* Future phase tag */
+  --gc-future-soft: #EEEDF4;
+  --gc-future-fg: #3F3D56;
+
+  /* Focus, scrim & floating elevation */
+  --gc-focus-ring: #1D4ED8;
+  --gc-scrim: rgba(11, 17, 26, 0.56);
+  --gc-shadow-floating: 0 12px 32px rgba(11, 17, 26, 0.16);
+  --gc-skeleton-a: #E2E8F0;
+  --gc-skeleton-b: #EEF2F7;
+
+  /* Simulated WhatsApp backdrop (clearly framed preview only) */
+  --gc-wa-bg: #DCE6DE;
+  --gc-wa-header: #1F5B4F;
+  --gc-wa-bubble-in: #FFFFFF;
+  --gc-wa-bubble-out: #E1F3DE;
+  --gc-wa-ink: #172121;
+  --gc-wa-muted: #4B5D57;
+
+  /* Typography */
+  --font-display: "Instrument Sans", system-ui, "Noto Sans Devanagari", sans-serif;
+  --font-body: "Source Sans 3", system-ui, "Noto Sans Devanagari", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Motion */
+  --motion-press: 100ms ease-out;
+  --motion-state: 160ms cubic-bezier(0.2, 0, 0, 1);
+  --motion-enter: 220ms cubic-bezier(0.2, 0, 0, 1);
+  --motion-exit: 140ms cubic-bezier(0.4, 0, 1, 1);
+
+  /* Layout chrome dimensions (used for scroll-padding-top/bottom) */
+  --header-h: 56px;
+  --bottom-nav-h: 68px;
+}
+
+.dark {
+  --gc-bg: #0D131B;
+  --gc-surface: #141C26;
+  --gc-surface-subtle: #1C2633;
+  --gc-fg: #EDF1F6;
+  --gc-muted-fg: #9AA8BA;
+  --gc-border: #263242;
+  --gc-border-strong: #637286;
+
+  --gc-primary: #6FA8FF;
+  --gc-on-primary: #0B1220;
+  --gc-primary-text: #82B4FF;
+  --gc-primary-soft: #182944;
+  --gc-on-primary-soft: #B7D4FF;
+
+  --gc-shift-rail: #F59E0B;
+  --gc-shift-soft: #2E2012;
+  --gc-shift-fg: #FDBA74;
+
+  --gc-urgent: #F87171;
+  --gc-on-urgent: #2B0B0E;
+  --gc-urgent-soft: #32181B;
+  --gc-urgent-fg: #FCA5A5;
+
+  --gc-ok-rail: #4ADE80;
+  --gc-ok-soft: #12291D;
+  --gc-ok-fg: #86EFAC;
+
+  --gc-future-soft: #222134;
+  --gc-future-fg: #C8C5DF;
+
+  --gc-focus-ring: #6FA8FF;
+  --gc-scrim: rgba(4, 7, 12, 0.72);
+  --gc-shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.50);
+  --gc-skeleton-a: #1C2633;
+  --gc-skeleton-b: #253244;
+
+  --gc-wa-bg: #0D1816;
+  --gc-wa-header: #16332D;
+  --gc-wa-bubble-in: #1B2926;
+  --gc-wa-bubble-out: #173F33;
+  --gc-wa-ink: #E6EFEC;
+  --gc-wa-muted: #9CB4AC;
+}
+
+@theme inline {
+  --font-display: var(--font-display);
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-mono);
+
+  --color-background: var(--gc-bg);
+  --color-foreground: var(--gc-fg);
+  --color-card: var(--gc-surface);
+  --color-card-foreground: var(--gc-fg);
+  --color-subtle: var(--gc-surface-subtle);
+  --color-muted: var(--gc-surface-subtle);
+  --color-muted-foreground: var(--gc-muted-fg);
+  --color-border: var(--gc-border);
+  --color-border-strong: var(--gc-border-strong);
+
+  --color-primary: var(--gc-primary);
+  --color-primary-foreground: var(--gc-on-primary);
+  --color-primary-text: var(--gc-primary-text);
+  --color-primary-soft: var(--gc-primary-soft);
+  --color-primary-soft-foreground: var(--gc-on-primary-soft);
+
+  --color-shift-rail: var(--gc-shift-rail);
+  --color-shift-soft: var(--gc-shift-soft);
+  --color-shift-foreground: var(--gc-shift-fg);
+
+  --color-destructive: var(--gc-urgent);
+  --color-destructive-foreground: var(--gc-on-urgent);
+  --color-urgent-soft: var(--gc-urgent-soft);
+  --color-urgent-foreground: var(--gc-urgent-fg);
+
+  --color-ok-rail: var(--gc-ok-rail);
+  --color-ok-soft: var(--gc-ok-soft);
+  --color-ok-foreground: var(--gc-ok-fg);
+
+  --color-future-soft: var(--gc-future-soft);
+  --color-future-foreground: var(--gc-future-fg);
+
+  --color-ring: var(--gc-focus-ring);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+}
+
+@layer base {
+  html {
+    background-color: var(--gc-bg);
+    color: var(--gc-fg);
+    font-family: var(--font-body);
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-padding-top: calc(var(--header-h) + 12px + env(safe-area-inset-top));
+    scroll-padding-bottom: calc(var(--bottom-nav-h) + 20px + env(safe-area-inset-bottom));
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: var(--gc-bg);
+    color: var(--gc-fg);
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  a {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  /* High-visibility keyboard focus indicator (WCAG 2.2 AA) */
+  :focus-visible {
+    outline: 2px solid var(--gc-focus-ring);
+    outline-offset: 2px;
+  }
+
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Single synced shimmer for loading skeleton */
+@keyframes gc-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.gc-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--gc-skeleton-a) 25%,
+    var(--gc-skeleton-b) 50%,
+    var(--gc-skeleton-a) 75%
+  );
+  background-size: 200% 100%;
+  animation: gc-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes gc-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes gc-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes gc-panel-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes gc-panel-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes gc-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes gc-collapsible-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes gc-collapsible-up {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+.gc-overlay[data-state="open"] {
+  animation: gc-fade-in var(--motion-enter) both;
+}
+
+.gc-overlay[data-state="closed"] {
+  animation: gc-fade-out var(--motion-exit) both;
+}
+
+.gc-dialog-content[data-state="open"] {
+  animation: gc-dialog-in var(--motion-enter) both;
+}
+
+.gc-dialog-content[data-state="closed"] {
+  animation: gc-fade-out var(--motion-exit) both;
+}
+
+.gc-sheet-right[data-state="open"] {
+  animation: gc-panel-in-right var(--motion-enter) both;
+}
+
+.gc-sheet-left[data-state="open"] {
+  animation: gc-panel-in-left var(--motion-enter) both;
+}
+
+.gc-collapsible[data-state="open"] {
+  animation: gc-collapsible-down var(--motion-enter) both;
+  overflow: hidden;
+}
+
+.gc-collapsible[data-state="closed"] {
+  animation: gc-collapsible-up var(--motion-exit) both;
+  overflow: hidden;
+}
+
+.gc-press {
+  transition:
+    background-color var(--motion-press),
+    border-color var(--motion-press),
+    opacity var(--motion-press),
+    color var(--motion-press);
+}
+
+.gc-press:active:not(:disabled) {
+  opacity: 0.88;
+}
+
+/* Reduced motion: skip all non-essential transitions and animations */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .gc-skeleton {
+    animation: none !important;
+    background: var(--gc-skeleton-a) !important;
+  }
+}

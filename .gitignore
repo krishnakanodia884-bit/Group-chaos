@@ -1,0 +1,55 @@
+# Gradle & build output
+.gradle/
+.kotlin/
+build/
+*/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+captures/
+.externalNativeBuild/
+.cxx/
+node_modules/
+dist/
+
+# Local environment & Android Studio
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.hprof
+*.log
+
+# Keystores & signing credentials
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Chat exports
+chat_exports/
+chat-exports/
+exports/
+WhatsApp Chat*.txt
+WhatsApp Chat*.zip
+*_chat.txt
+
+# API keys & secrets
+.env
+.env.*
+secrets.properties
+api_keys.properties
+*apikey*
+*api_key*
+google-services.json
