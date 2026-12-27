@@ -12,4 +12,4 @@ Android updates require the same application ID and signing key. The current deb
 
 Play Protect may warn about or block installation, including in India. Its decision depends on the device and distribution route. Do not disable Play Protect. Verify any downloaded APK against the accompanying `app-release.apk.sha256` checksum before installing.
 
-Source code is licensed under the MIT License (`LICENSE`). Local private-file backup/restore (excluding raw messages) and an offline tester feedback dialog are included. Optional account backup covers watch words and appearance/widget settings, not cards or vault items. Full-day 24-hour battery measurement and signed release-key upgrade testing remain incomplete. This build has not been published.
+Source code is licensed under the MIT License (`LICENSE`). Local private-file backup/restore (excluding raw messages) and an offline tester feedback dialog are included. Optional account backup covers watch words and appearance/widget settings, not cards or vault items. Full-day 24-hour battery measurement and signed release-key upgrade testing remain incomplete.
