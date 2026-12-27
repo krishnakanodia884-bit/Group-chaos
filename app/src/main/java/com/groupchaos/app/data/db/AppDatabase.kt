@@ -17,9 +17,12 @@ import com.groupchaos.app.alerts.KeywordMatcher
         DeletedVaultKeyEntity::class,
         WatchWordEntity::class,
         ScheduleCardEntity::class,
-        CardHistoryEntity::class
+        CardHistoryEntity::class,
+        ContextLinkEntity::class,
+        ContextFeedbackEntity::class,
+        TrustedSenderEntity::class
     ],
-    version = 10,
+    version = 14,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +32,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun vaultDao(): VaultDao
     abstract fun watchWordDao(): WatchWordDao
     abstract fun scheduleCardDao(): ScheduleCardDao
+    abstract fun contextLinkDao(): ContextLinkDao
+    abstract fun contextFeedbackDao(): ContextFeedbackDao
+    abstract fun trustedSenderDao(): TrustedSenderDao
 
     companion object {
         private const val DATABASE_NAME = "group_chaos.db"
@@ -226,6 +232,99 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN importance INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS context_links (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        group_id INTEGER NOT NULL,
+                        source_message_hash TEXT NOT NULL,
+                        root_message_hash TEXT NOT NULL,
+                        card_id INTEGER,
+                        relationship_type TEXT NOT NULL,
+                        confidence TEXT NOT NULL,
+                        processing_state TEXT NOT NULL,
+                        rejected_value TEXT,
+                        proposed_value TEXT,
+                        evidence_summary TEXT NOT NULL,
+                        cue_token TEXT NOT NULL DEFAULT '',
+                        created_at INTEGER NOT NULL,
+                        expires_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_context_links_group_id_source_message_hash_relationship_type ON context_links (group_id, source_message_hash, relationship_type)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_context_links_group_id_created_at ON context_links (group_id, created_at)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_context_links_card_id ON context_links (card_id)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_context_links_expires_at ON context_links (expires_at)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS context_feedback (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        group_id INTEGER NOT NULL,
+                        card_id INTEGER,
+                        relationship_type TEXT NOT NULL,
+                        cue_token TEXT NOT NULL,
+                        verdict TEXT NOT NULL,
+                        evidence_summary TEXT NOT NULL,
+                        created_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_context_feedback_group_id_cue_token_relationship_type ON context_feedback (group_id, cue_token, relationship_type)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_context_feedback_created_at ON context_feedback (created_at)"
+                )
+            }
+        }
+
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE schedule_cards ADD COLUMN user_confirmed INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS trusted_senders (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        group_id INTEGER NOT NULL,
+                        group_name TEXT NOT NULL,
+                        sender_name TEXT NOT NULL,
+                        normalized_sender TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        FOREIGN KEY(group_id) REFERENCES groups(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_trusted_senders_group_id_normalized_sender ON trusted_senders (group_id, normalized_sender)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_trusted_senders_group_id ON trusted_senders (group_id)"
+                )
+            }
+        }
+
         internal fun seedStarterWatchWordsSql(
             db: SupportSQLiteDatabase,
             baseTimestamp: Long = System.currentTimeMillis()
@@ -258,7 +357,11 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .addCallback(
                         object : Callback() {

@@ -25,7 +25,7 @@ My college WhatsApp groups are noisy, and important updates (class shifts, venue
 8. **Cleanup:** Delete message text older than 72 hours. Add a "Delete all data" button.
 
 ## Rules
-- No `INTERNET` permission in Phase 1. All data stays on the phone.
+- Phase 1 originally excluded `INTERNET`. The user approved adding it for the optional Phase 5 Supabase integration; backup is not yet implemented.
 - No root, accessibility service, WhatsApp database reading or unofficial WhatsApp APIs.
 - Never log real message text in release builds.
 - Tests use made-up messages only.

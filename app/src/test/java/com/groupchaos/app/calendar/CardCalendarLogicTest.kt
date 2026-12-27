@@ -298,7 +298,7 @@ class CardCalendarLogicTest {
     }
 
     @Test
-    fun mergedManifestHasNoCalendarOrInternetPermissions() {
+    fun mergedManifestHasInternetButNoCalendarPermissions() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.packageManager.getPackageInfo(
@@ -312,7 +312,7 @@ class CardCalendarLogicTest {
         val requested = packageInfo.requestedPermissions?.toSet().orEmpty()
         assertFalse(Manifest.permission.READ_CALENDAR in requested)
         assertFalse(Manifest.permission.WRITE_CALENDAR in requested)
-        assertFalse(Manifest.permission.INTERNET in requested)
+        assertTrue(Manifest.permission.INTERNET in requested)
     }
 
     private fun baseCard(

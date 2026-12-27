@@ -141,4 +141,79 @@ class CardReviewWorkflowTest {
             db.close()
         }
     }
+
+    @Test
+    fun contradictionMergeAndUndoAndDelayedOutOfOrderProtectionWorkEndToEnd() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = MessageRepository(db)
+            val t0 = ist(2026, 3, 12, 10, 0)
+
+            repo.processNotificationBatch(
+                listOf(ParsedChatMessage("com.whatsapp", "Robotics Batch", "Init", "init", t0 - 10_000L)),
+                capturedAt = t0 - 10_000L,
+                isLiveNotification = true,
+                extractionZoneId = Phase3FixtureClock.IST
+            )
+            val group = repo.observeAllGroups().first().single()
+            repo.setGroupWatched(group.id, true)
+            repo.updateGroupSubject(group.id, "ME318")
+
+            // Newer shift arrives before a delayed older message -> delayed message must NOT regress state
+            repo.processNotificationBatch(
+                listOf(
+                    ParsedChatMessage("com.whatsapp", "Robotics Batch", "Lead", "Robotics workshop tomorrow at 11:00 AM.", t0),
+                    ParsedChatMessage("com.whatsapp", "Robotics Batch", "Lead", "Robotics workshop shifted to 2:00 PM in LH-1.", t0 + 120_000L)
+                ),
+                capturedAt = t0 + 120_000L,
+                isLiveNotification = true,
+                extractionZoneId = Phase3FixtureClock.IST
+            )
+            repo.processNotificationBatch(
+                listOf(ParsedChatMessage("com.whatsapp", "Robotics Batch", "TA", "Robotics workshop at 11:00 AM in LT-3.", t0 + 30_000L)),
+                capturedAt = t0 + 180_000L,
+                isLiveNotification = true,
+                extractionZoneId = Phase3FixtureClock.IST
+            )
+
+            val workshopCard = repo.observeCardsWithHistory().first().single().card
+            assertEquals("14:00", workshopCard.eventTime)
+            assertEquals("LH-1", workshopCard.venue)
+            assertEquals(CardStatus.CONFIRMED.name, workshopCard.status)
+
+            // Contradiction message creates NEEDS_REVIEW card without auto-cancelling confirmed card
+            repo.processNotificationBatch(
+                listOf(ParsedChatMessage("com.whatsapp", "Robotics Batch", "Student", "No workshop tomorrow.", t0 + 150_000L)),
+                capturedAt = t0 + 180_000L,
+                isLiveNotification = true,
+                extractionZoneId = Phase3FixtureClock.IST
+            )
+            val cardsAfterContra = repo.observeCardsWithHistory().first()
+            assertEquals(2, cardsAfterContra.size)
+            val contraReview = cardsAfterContra.first { it.card.id != workshopCard.id }.card
+            assertEquals(LocalContextEngine.REASON_CONTEXT_CONTRADICTION, contraReview.reviewReason)
+            assertEquals(CardStatus.CONFIRMED.name, db.scheduleCardDao().findById(workshopCard.id)!!.status)
+
+            // Apply contradiction to target -> cancels target and confirms context link; Undo restores both
+            val applyUndo = repo.mergeCards(contraReview.id, workshopCard.id, t0 + 200_000L)
+            assertNotNull(applyUndo)
+            assertEquals(CardStatus.CANCELLED.name, db.scheduleCardDao().findById(workshopCard.id)!!.status)
+            assertEquals(
+                "CONFIRMED",
+                db.contextLinkDao().findByCardId(contraReview.id).single().processingState
+            )
+
+            assertTrue(repo.undoCardAction(applyUndo!!))
+            assertEquals(CardStatus.CONFIRMED.name, db.scheduleCardDao().findById(workshopCard.id)!!.status)
+            assertEquals(
+                "SUGGESTED",
+                db.contextLinkDao().findByCardId(contraReview.id).single().processingState
+            )
+        } finally {
+            db.close()
+        }
+    }
 }

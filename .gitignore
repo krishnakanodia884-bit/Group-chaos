@@ -46,6 +46,7 @@ WhatsApp Chat*.zip
 *_chat.txt
 
 # API keys & secrets
+supabase/.temp/
 .env
 .env.*
 secrets.properties

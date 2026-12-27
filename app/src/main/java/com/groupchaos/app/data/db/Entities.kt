@@ -84,7 +84,9 @@ data class MessageEntity(
     @ColumnInfo(name = "source", defaultValue = "NOTIFICATION")
     val source: String = MessageSource.NOTIFICATION.name,
     @ColumnInfo(name = "content_fingerprint", defaultValue = "")
-    val contentFingerprint: String = ""
+    val contentFingerprint: String = "",
+    @ColumnInfo(name = "importance", defaultValue = "0")
+    val importance: Int = 0
 )
 
 @Entity(tableName = "capture_health")
@@ -221,6 +223,8 @@ data class ScheduleCardEntity(
     val sourceMessageHash: String = "",
     @ColumnInfo(name = "edited_fields", defaultValue = "")
     val editedFields: String = "",
+    @ColumnInfo(name = "user_confirmed", defaultValue = "0")
+    val userConfirmed: Boolean = false,
     @ColumnInfo(name = "review_reason")
     val reviewReason: String? = null,
     @ColumnInfo(name = "candidate_card_ids", defaultValue = "")
@@ -291,4 +295,128 @@ data class ScheduleCardWithHistory(
         entityColumn = "card_id"
     )
     val history: List<CardHistoryEntity>
+)
+
+/**
+ * Bounded local association record linking related messages within the same group.
+ * Decoupled from [MessageEntity] and [ScheduleCardEntity] (no CASCADE foreign keys) so
+ * 72-hour message expiry never accidentally deletes user cards.
+ */
+@Entity(
+    tableName = "context_links",
+    indices = [
+        Index(value = ["group_id", "source_message_hash", "relationship_type"], unique = true),
+        Index(value = ["group_id", "created_at"]),
+        Index(value = ["card_id"]),
+        Index(value = ["expires_at"])
+    ]
+)
+data class ContextLinkEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    @ColumnInfo(name = "group_id")
+    val groupId: Long,
+    @ColumnInfo(name = "source_message_hash")
+    val sourceMessageHash: String,
+    @ColumnInfo(name = "root_message_hash")
+    val rootMessageHash: String,
+    @ColumnInfo(name = "card_id")
+    val cardId: Long? = null,
+    @ColumnInfo(name = "relationship_type")
+    val relationshipType: String,
+    @ColumnInfo(name = "confidence")
+    val confidence: String,
+    @ColumnInfo(name = "processing_state")
+    val processingState: String,
+    @ColumnInfo(name = "rejected_value")
+    val rejectedValue: String? = null,
+    @ColumnInfo(name = "proposed_value")
+    val proposedValue: String? = null,
+    /** Bounded <=120 char summary via CardExcerptFormatter.format; never stores full message text. */
+    @ColumnInfo(name = "evidence_summary")
+    val evidenceSummary: String,
+    @ColumnInfo(name = "cue_token", defaultValue = "''")
+    val cueToken: String = "",
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "expires_at")
+    val expiresAt: Long
+) {
+    companion object {
+        const val STATE_SUGGESTED = "SUGGESTED"
+        const val STATE_CONFIRMED = "CONFIRMED"
+        const val STATE_DISMISSED = "DISMISSED"
+        const val STATE_REJECTED_BY_USER = "REJECTED_BY_USER"
+    }
+}
+
+/**
+ * Local-only user feedback on context/correction cues.
+ * Never uploaded to Supabase/network automatically and never hides messages in NoiseFilter.
+ */
+@Entity(
+    tableName = "context_feedback",
+    indices = [
+        Index(value = ["group_id", "cue_token", "relationship_type"]),
+        Index(value = ["created_at"])
+    ]
+)
+data class ContextFeedbackEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    @ColumnInfo(name = "group_id")
+    val groupId: Long,
+    @ColumnInfo(name = "card_id")
+    val cardId: Long? = null,
+    @ColumnInfo(name = "relationship_type")
+    val relationshipType: String,
+    @ColumnInfo(name = "cue_token")
+    val cueToken: String,
+    @ColumnInfo(name = "verdict")
+    val verdict: String,
+    /** Bounded <=120 char preview via CardExcerptFormatter.format; never stores full message text. */
+    @ColumnInfo(name = "evidence_summary")
+    val evidenceSummary: String,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long
+) {
+    companion object {
+        const val VERDICT_CORRECT = "CORRECT"
+        const val VERDICT_WRONG = "WRONG"
+    }
+}
+
+/**
+ * User-approved trusted sender within a specific group (Phase 5 local learning).
+ * Only rescues terse/ambiguous updates from that sender from noise filtering;
+ * never hides messages from other senders.
+ */
+@Entity(
+    tableName = "trusted_senders",
+    foreignKeys = [
+        ForeignKey(
+            entity = GroupEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["group_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["group_id", "normalized_sender"], unique = true),
+        Index(value = ["group_id"])
+    ]
+)
+data class TrustedSenderEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    @ColumnInfo(name = "group_id")
+    val groupId: Long,
+    @ColumnInfo(name = "group_name")
+    val groupName: String,
+    @ColumnInfo(name = "sender_name")
+    val senderName: String,
+    @ColumnInfo(name = "normalized_sender")
+    val normalizedSender: String,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long
 )

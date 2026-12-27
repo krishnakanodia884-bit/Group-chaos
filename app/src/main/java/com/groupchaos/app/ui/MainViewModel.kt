@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.groupchaos.app.GroupChaosApp
 import com.groupchaos.app.alerts.KeywordAlertNotifier
+import com.groupchaos.app.alerts.KeywordMatcher
 import com.groupchaos.app.cards.CardActionUndoSnapshot
 import com.groupchaos.app.cards.CardStatus
 import com.groupchaos.app.cards.CardType
@@ -17,9 +18,12 @@ import com.groupchaos.app.data.GroupWithMessages
 import com.groupchaos.app.data.ImportSummary
 import com.groupchaos.app.data.WatchWordWriteResult
 import com.groupchaos.app.data.db.CaptureHealthEntity
+import com.groupchaos.app.data.db.ContextFeedbackEntity
+import com.groupchaos.app.data.db.ContextLinkEntity
 import com.groupchaos.app.data.db.GroupEntity
 import com.groupchaos.app.data.db.ScheduleCardEntity
 import com.groupchaos.app.data.db.ScheduleCardWithHistory
+import com.groupchaos.app.data.db.TrustedSenderEntity
 import com.groupchaos.app.data.db.VaultItemEntity
 import com.groupchaos.app.data.db.WatchWordEntity
 import com.groupchaos.app.health.CaptureHealthLogic
@@ -37,7 +41,14 @@ import com.groupchaos.app.photos.OnDevicePhotoOcr
 import com.groupchaos.app.photos.PhotoAccessLevel
 import com.groupchaos.app.photos.PhotoTestCaptureResult
 import com.groupchaos.app.photos.PhotoTimeMatcher
+import com.groupchaos.app.privacy.BackupSettingsSnapshot
+import com.groupchaos.app.privacy.LocalBackupCodec
 import com.groupchaos.app.privacy.OnboardingPreferences
+import com.groupchaos.app.privacy.LocalCrashReport
+import com.groupchaos.app.learning.CommunityKeywords
+import com.groupchaos.app.learning.LocalFeedbackLearner
+import com.groupchaos.app.learning.LocalLearnedSuggestions
+import com.groupchaos.app.learning.TrustedSenderCandidate
 import com.groupchaos.app.ui.theme.ThemeMode
 import com.groupchaos.app.ui.theme.ThemePreferences
 import com.groupchaos.app.vault.VaultItemType
@@ -49,6 +60,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,6 +166,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val cardsWithHistory: StateFlow<List<ScheduleCardWithHistory>> = repository.observeCardsWithHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val contextLinks: StateFlow<List<ContextLinkEntity>> = repository.observeContextLinks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val contextFeedback: StateFlow<List<ContextFeedbackEntity>> = repository.observeContextFeedback()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val trustedSenders: StateFlow<List<TrustedSenderEntity>> = repository.observeTrustedSenders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val localLearningSuggestions: StateFlow<LocalLearnedSuggestions> = combine(
+        groupsWithMessages,
+        watchWords,
+        trustedSenders
+    ) { groupList, words, senders ->
+        LocalFeedbackLearner.suggestFromMessages(
+            messages = groupList.flatMap { it.messages },
+            existingWatchWords = words.map { it.word } + KeywordMatcher.STARTER_WORDS,
+            existingTrustedSenders = senders
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        LocalLearnedSuggestions(emptyList(), emptyList())
+    )
 
     private val _lastCardUndo = MutableStateFlow<CardActionUndoSnapshot?>(null)
     val lastCardUndo: StateFlow<CardActionUndoSnapshot?> = _lastCardUndo.asStateFlow()
@@ -557,13 +596,142 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _lastCardUndo.value = null
     }
 
+    fun submitContextFeedback(cardId: Long, isCorrect: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.submitContextLinkFeedback(cardId = cardId, isCorrect = isCorrect)
+        }
+    }
+
+    fun deleteContextFeedback(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.deleteContextFeedback(id)
+        }
+    }
+
+    fun clearAllContextFeedback() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.clearAllContextFeedback()
+        }
+    }
+
+    fun approveSuggestedWatchWord(word: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                repository.addWatchWord(word)
+            }
+            if (result == WatchWordWriteResult.ADDED) {
+                _statusBanner.value = "Added \"$word\" to your watch words."
+            }
+        }
+    }
+
+    fun approveTrustedSender(candidate: TrustedSenderCandidate) {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                repository.approveTrustedSender(
+                    groupId = candidate.groupId,
+                    groupName = candidate.groupName,
+                    senderName = candidate.senderName
+                )
+            }
+            if (saved != null) {
+                _statusBanner.value = "Trusted ${saved.senderName} in ${saved.groupName}."
+            }
+        }
+    }
+
+    fun deleteTrustedSender(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.deleteTrustedSender(id)
+        }
+    }
+
+    fun resetTrustedSenders() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.resetTrustedSenders()
+        }
+    }
+
     fun deleteAllData() {
         FloatingSidePanelService.stop(getApplication())
+        LocalCrashReport.clear(getApplication())
+        CommunityKeywords.clear(getApplication())
         _lastCardUndo.value = null
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteAllData()
             _statusBanner.value =
-                "All saved groups, messages, schedule & deadline cards, vault entries, watch words, and capture timestamps were deleted."
+                "All saved groups, messages, schedule & deadline cards, context links & feedback, vault entries, watch words, and capture timestamps were deleted."
+        }
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val settings = BackupSettingsSnapshot(
+                        themeModeKey = _themeMode.value.storageKey,
+                        widgetHideDetails = _widgetHideDetails.value,
+                        communityKeywordsEnabled = CommunityKeywords.enabled(app)
+                    )
+                    val snapshot = repository.exportBackup(settings = settings)
+                    val json = LocalBackupCodec.encodeToJson(snapshot)
+                    val stream = app.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Could not open backup destination.")
+                    stream.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    snapshot
+                }
+            }
+            outcome.onSuccess { snapshot ->
+                _statusBanner.value =
+                    "Private backup exported (${snapshot.scheduleCards.size} cards, ${snapshot.vaultItems.size} vault items, ${snapshot.groups.size} groups). Keep this file private."
+            }.onFailure { err ->
+                _statusBanner.value = err.message ?: "Could not export backup file."
+            }
+        }
+    }
+
+    fun restoreBackupFromUri(uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = app.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Could not open selected backup file.")
+                    val rawJson = stream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        val limit = LocalBackupCodec.MAX_BACKUP_JSON_CHARS
+                        val buf = CharArray(8192)
+                        val sb = StringBuilder()
+                        while (true) {
+                            val read = reader.read(buf)
+                            if (read < 0) break
+                            if (sb.length + read > limit) {
+                                throw IllegalArgumentException("Backup file exceeds maximum allowed size.")
+                            }
+                            sb.append(buf, 0, read)
+                        }
+                        sb.toString()
+                    }
+                    val decoded = LocalBackupCodec.decodeFromJson(rawJson)
+                    val summary = repository.restoreBackup(decoded)
+                    val restoredTheme = ThemeMode.fromStorageKey(decoded.settings.themeModeKey)
+                    ThemePreferences.setMode(app, restoredTheme)
+                    WidgetPreferences.setHideDetails(app, decoded.settings.widgetHideDetails)
+                    CommunityKeywords.setEnabled(app, decoded.settings.communityKeywordsEnabled)
+                    GroupChaosWidgetProvider.requestUpdate(app)
+                    Triple(decoded, restoredTheme, summary)
+                }
+            }
+            outcome.onSuccess { (decoded, restoredTheme, summary) ->
+                _themeMode.value = restoredTheme
+                _widgetHideDetails.value = decoded.settings.widgetHideDetails
+                _statusBanner.value =
+                    "Restored ${summary.cardsRestored} cards, ${summary.vaultItemsRestored} vault items, ${summary.groupsRestored} groups, and settings."
+            }.onFailure { err ->
+                _statusBanner.value = err.message ?: "Could not restore backup file."
+            }
         }
     }
 

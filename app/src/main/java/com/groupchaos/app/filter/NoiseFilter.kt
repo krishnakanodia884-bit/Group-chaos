@@ -1,6 +1,7 @@
 package com.groupchaos.app.filter
 
 import com.groupchaos.app.alerts.KeywordMatcher
+import com.groupchaos.app.data.MessageHasher
 
 enum class NoiseReason(val label: String) {
     EMOJI_ONLY("Emoji only"),
@@ -221,7 +222,9 @@ object NoiseFilter {
 
     fun evaluate(
         text: String,
-        watchWords: Set<String> = emptySet()
+        watchWords: Set<String> = emptySet(),
+        sender: String = "",
+        trustedSenders: Set<String> = emptySet()
     ): NoiseFilterResult {
         val cleaned = normalizeWhitespace(text)
         if (cleaned.isEmpty()) {
@@ -257,6 +260,11 @@ object NoiseFilter {
             return NoiseFilterResult(isNoise = true, reason = NoiseReason.SYSTEM_NOTICE)
         }
 
+        // User-approved trusted senders keep terse word messages visible (without bypassing stickers/emoji/system notices).
+        if (trustedSenders.isNotEmpty() && isTrustedSender(sender, trustedSenders)) {
+            return NoiseFilterResult(isNoise = false, reason = null)
+        }
+
         // Length safeguard before greeting / acknowledgement classification (Rule 7)
         val nonEmojiCharCount = countNonEmojiChars(cleaned)
         val normalizedWords = extractNormalizedWords(cleaned)
@@ -287,6 +295,12 @@ object NoiseFilter {
         if (FILE_HINT_REGEX.containsMatchIn(cleaned)) return true
         if (watchWords.isNotEmpty() && KeywordMatcher.matches(cleaned, watchWords)) return true
         return false
+    }
+
+    private fun isTrustedSender(sender: String, trustedSenders: Set<String>): Boolean {
+        val norm = MessageHasher.normalizeSender(sender)
+        if (norm.isEmpty()) return false
+        return trustedSenders.any { MessageHasher.normalizeSender(it) == norm }
     }
 
     private fun isSystemNotice(cleaned: String, lowerTrimmed: String): Boolean {

@@ -253,7 +253,28 @@ private fun GroupChaosRoot(
     val vaultItems by viewModel.vaultItems.collectAsStateWithLifecycle()
     val watchWords by viewModel.watchWords.collectAsStateWithLifecycle()
     val cardsWithHistory by viewModel.cardsWithHistory.collectAsStateWithLifecycle()
+    val contextLinks by viewModel.contextLinks.collectAsStateWithLifecycle()
+    val contextFeedback by viewModel.contextFeedback.collectAsStateWithLifecycle()
+    val trustedSenders by viewModel.trustedSenders.collectAsStateWithLifecycle()
+    val localSuggestions by viewModel.localLearningSuggestions.collectAsStateWithLifecycle()
     val lastCardUndo by viewModel.lastCardUndo.collectAsStateWithLifecycle()
+
+    val contextLinksByCardId = remember(contextLinks) {
+        contextLinks
+            .filter { it.cardId != null }
+            .groupBy { it.cardId!! }
+    }
+    val contextFeedbackByCardId = remember(contextFeedback) {
+        contextFeedback
+            .filter { it.cardId != null }
+            .groupBy { it.cardId!! }
+    }
+    val groupsWithAvailableMessages = remember(groupsWithMessages) {
+        groupsWithMessages.asSequence()
+            .filter { it.messages.isNotEmpty() }
+            .map { it.group.id }
+            .toSet()
+    }
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val widgetHideDetails by viewModel.widgetHideDetails.collectAsStateWithLifecycle()
@@ -272,6 +293,20 @@ private fun GroupChaosRoot(
     ) { uri ->
         if (uri != null) {
             viewModel.prepareChatImport(uri)
+        }
+    }
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackupToUri(uri)
+        }
+    }
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.restoreBackupFromUri(uri)
         }
     }
     val launchDocumentPicker = {
@@ -481,7 +516,7 @@ private fun GroupChaosRoot(
                                 }
                             }
                             StatusPill(
-                                label = "Offline only",
+                                label = "Local-first",
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
@@ -608,6 +643,14 @@ private fun GroupChaosRoot(
                     onAcknowledgeCalendarWarning = viewModel::acknowledgeCalendarWarning,
                     onUndoLastAction = viewModel::undoLastCardAction,
                     onDismissUndo = viewModel::dismissCardUndo,
+                    contextLinksByCardId = contextLinksByCardId,
+                    contextFeedbackByCardId = contextFeedbackByCardId,
+                    onSubmitContextFeedback = viewModel::submitContextFeedback,
+                    onInspectGroupMessages = { groupId ->
+                        onRequestJumpToGroup(groupId)
+                        onRequestTodaySubTab(TodaySubTab.RAW_LOG)
+                        selectedTab = AppTab.TODAY
+                    },
                     modifier = contentModifier
                 )
                 AppTab.DEADLINES -> DeadlinesScreen(
@@ -626,6 +669,15 @@ private fun GroupChaosRoot(
                     targetCardId = targetCardRequest?.first,
                     targetCardNonce = targetCardRequest?.second ?: 0L,
                     onConsumeTargetCard = onConsumeTargetCard,
+                    contextLinksByCardId = contextLinksByCardId,
+                    contextFeedbackByCardId = contextFeedbackByCardId,
+                    groupsWithAvailableMessages = groupsWithAvailableMessages,
+                    onSubmitContextFeedback = viewModel::submitContextFeedback,
+                    onInspectGroupMessages = { groupId ->
+                        onRequestJumpToGroup(groupId)
+                        onRequestTodaySubTab(TodaySubTab.RAW_LOG)
+                        selectedTab = AppTab.TODAY
+                    },
                     modifier = contentModifier
                 )
                 AppTab.VAULT -> VaultScreen(
@@ -681,7 +733,20 @@ private fun GroupChaosRoot(
                     onReconnectListener = viewModel::requestListenerRebind,
                     onShowFallbackBanner = viewModel::showStatusMessage,
                     onDismissBanner = viewModel::clearStatusBanner,
+                    onExportBackup = { createBackupLauncher.launch("group-chaos-backup.json") },
+                    onRestoreBackup = {
+                        restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
                     onDeleteAllData = viewModel::deleteAllData,
+                    contextFeedback = contextFeedback,
+                    onDeleteContextFeedback = viewModel::deleteContextFeedback,
+                    onResetContextFeedback = viewModel::clearAllContextFeedback,
+                    trustedSenders = trustedSenders,
+                    localSuggestions = localSuggestions,
+                    onApproveSuggestedWatchWord = viewModel::approveSuggestedWatchWord,
+                    onApproveTrustedSender = viewModel::approveTrustedSender,
+                    onDeleteTrustedSender = viewModel::deleteTrustedSender,
+                    onResetTrustedSenders = viewModel::resetTrustedSenders,
                     modifier = contentModifier
                 )
             }

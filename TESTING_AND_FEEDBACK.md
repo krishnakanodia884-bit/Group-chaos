@@ -1,5 +1,19 @@
 # Device testing and feedback
 
+## Device-test safety
+
+On the Vivo Y300, the Gradle `connectedDebugAndroidTest` task uninstalled the tested app after running on 2026-12-26. That removed the existing local app data. Do not use that task on an installation whose data matters. The debug APK must use the same signing key as the installed app; do not uninstall the app to fix a signing mismatch.
+
+For the synthetic instrumentation suite, build the APKs without running the connected task, install only the test APK, and invoke the runner directly. Keep the phone unlocked. The suite uses in-memory data and callbacks; the optional cloud integration test skips unless disposable test-account arguments are supplied.
+
+```powershell
+.\gradlew.bat assembleDebug assembleDebugAndroidTest
+adb install -r -t app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
+adb shell am instrument -w -r com.groupchaos.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+On 2026-12-26, invoking this runner directly left a separate sentinel file and the app installation time unchanged. This does not prove every future test is safe: inspect new tests before running them, and keep an exported backup of important data.
+
 Use a test group and made-up messages. Do not include real chat text, names, phone numbers, group names, links, screenshots of chats or photos in feedback.
 
 ## Device checklist

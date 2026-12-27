@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,9 +34,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -39,9 +48,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.groupchaos.app.R
+import com.groupchaos.app.GroupChaosApp
+import com.groupchaos.app.alerts.KeywordMatcher
 import com.groupchaos.app.data.GroupWithMessages
 import com.groupchaos.app.data.db.MessageEntity
 import com.groupchaos.app.filter.NoiseReason
+import com.groupchaos.app.learning.KeywordCandidates
+import com.groupchaos.app.learning.CommunityKeywords
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 import com.groupchaos.app.ui.components.EmptyStateCard
 import com.groupchaos.app.ui.components.ImportChatButton
 import com.groupchaos.app.ui.components.StatusPill
@@ -310,6 +328,15 @@ private fun GroupMessagesCard(
 
 @Composable
 private fun MessageRow(message: MessageEntity) {
+    var showSuggestions by remember(message.id) { mutableStateOf(false) }
+    var candidates by remember(message.id) { mutableStateOf(emptyList<String>()) }
+    var selected by remember(message.id) { mutableStateOf(setOf<String>()) }
+    var requestId by remember(message.id) { mutableStateOf(UUID.randomUUID()) }
+    var sending by remember(message.id) { mutableStateOf(false) }
+    var result by remember(message.id) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val app = context.applicationContext as GroupChaosApp
+    val scope = rememberCoroutineScope()
     val extended = GroupChaosThemeTokens.colors
     val rowBackground = if (message.isNoise) {
         extended.surfaceSubtle.copy(alpha = 0.65f)
@@ -366,6 +393,62 @@ private fun MessageRow(message: MessageEntity) {
             text = message.text,
             style = MaterialTheme.typography.bodyLarge,
             color = if (message.isNoise) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                scope.launch {
+                    val known = withContext(Dispatchers.IO) {
+                        app.database.messageDao().setImportance(message.id, 1)
+                        app.database.watchWordDao().getAllWords()
+                    }
+                    candidates = KeywordCandidates.extract(message.text, known + KeywordMatcher.STARTER_WORDS + CommunityKeywords.cachedWords(context))
+                    selected = emptySet()
+                    requestId = UUID.randomUUID()
+                    result = null
+                    showSuggestions = true
+                }
+            }) { Text(if (message.importance == 1) "Important ✓" else "Important") }
+            TextButton(onClick = {
+                scope.launch(Dispatchers.IO) { app.database.messageDao().setImportance(message.id, if (message.importance == -1) 0 else -1) }
+            }) { Text(if (message.importance == -1) "Not important ✓" else "Not important") }
+        }
+        if (message.importance != 0) TextButton(onClick = {
+            scope.launch(Dispatchers.IO) { app.database.messageDao().setImportance(message.id, 0) }
+        }) { Text("Clear rating") }
+    }
+    if (showSuggestions) {
+        AlertDialog(
+            onDismissRequest = { if (!sending) showSuggestions = false },
+            title = { Text("Review possible keywords") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Choose up to 10 words to send for developer review. Suggestions can contain names or private information. Only selected words and a random request ID are sent; the message, sender and group stay on your phone. Your IP is stored for rate limiting and the request ID for at least 24 hours; expired records are cleared on a later successful new submission. Submitted words and their request IDs remain until the developer removes them. You cannot recall a submission afterwards.")
+                    if (candidates.isEmpty()) Text("No new words found.")
+                    candidates.forEach { word ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = word in selected, enabled = !sending && (word in selected || selected.size < 10), onCheckedChange = { checked ->
+                                selected = if (checked) selected + word else selected - word
+                                requestId = UUID.randomUUID()
+                                result = null
+                            })
+                            Text(word)
+                        }
+                    }
+                    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = selected.isNotEmpty() && !sending && result != "Submitted. Existing words and duplicates may be skipped.", onClick = {
+                    scope.launch {
+                        sending = true
+                        try { CommunityKeywords.submit(selected.toList().sorted(), requestId); result = "Submitted. Existing words and duplicates may be skipped." }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { result = "Couldn't send. Check your connection and try again." }
+                        finally { sending = false }
+                    }
+                }) { Text(if (sending) "Sending…" else "Send selected words") }
+            },
+            dismissButton = { TextButton(enabled = !sending, onClick = { showSuggestions = false }) { Text("Close") } }
         )
     }
 }

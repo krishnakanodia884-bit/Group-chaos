@@ -28,6 +28,10 @@ sealed interface ReconcilePlan {
  */
 object CardReconciler {
 
+    const val REASON_USER_EDIT_CONFLICT = "USER_EDIT_CONFLICT"
+    const val REASON_CONFIRMED_CARD_CONFLICT = "CONFIRMED_CARD_CONFLICT"
+    const val REASON_CONFIRMED_CANCEL_CONFLICT = "CONFIRMED_CANCEL_CONFLICT"
+
     private val GENERIC_EVENT_TOKENS = setOf(
         "lab", "labs", "class", "classes", "lecture", "lectures", "lec", "tutorial", "tutorials",
         "tut", "quiz", "quizzes", "exam", "exams", "mid", "sem", "midsem", "endsem", "test",
@@ -278,20 +282,35 @@ object CardReconciler {
             updatedAt = sentAtMillis
         )
         val groupKey = sourceMessageHash.ifEmpty { UUID.randomUUID().toString() }
-        val history = listOf(
-            CardHistoryEntity(
-                cardId = 0,
-                fieldChanged = CardField.CREATED.name,
-                oldValue = null,
-                newValue = reason,
-                sourceSender = sender,
-                sourceTime = sentAtMillis,
-                sourceExcerpt = excerpt,
-                changedByUser = false,
-                actionGroupId = groupKey,
-                createdAt = sentAtMillis
+        val history = buildList {
+            add(
+                CardHistoryEntity(
+                    cardId = 0,
+                    fieldChanged = CardField.CREATED.name,
+                    oldValue = null,
+                    newValue = reason,
+                    sourceSender = sender,
+                    sourceTime = sentAtMillis,
+                    sourceExcerpt = excerpt,
+                    changedByUser = false,
+                    actionGroupId = groupKey,
+                    createdAt = sentAtMillis
+                )
             )
-        )
+            if (extracted.actionIntent == ExtractedActionIntent.CANCEL) {
+                add(
+                    historyEntry(
+                        CardField.STATUS,
+                        null,
+                        CardStatus.CANCELLED.name,
+                        sender,
+                        sentAtMillis,
+                        excerpt,
+                        groupKey
+                    )
+                )
+            }
+        }
         return ReconcilePlan.CreateCard(card = reviewCard, initialHistory = history)
     }
 
@@ -303,22 +322,44 @@ object CardReconciler {
         excerpt: String,
         extracted: ExtractedCardCandidate
     ): ReconcilePlan {
+        // Delayed/out-of-order messages older than the card's latest applied source must not regress newer state.
+        if (sentAtMillis < target.sourceTime) {
+            return ReconcilePlan.NoOp
+        }
+
         val editedFields = CardExcerptFormatter.parseEditedFields(target.editedFields)
+        val isUserConfirmedCard = target.userConfirmed && target.status == CardStatus.CONFIRMED.name
         val actionGroupId = sourceMessageHash.ifEmpty { UUID.randomUUID().toString() }
-        val history = mutableListOf<CardHistoryEntity>()
+        val pendingHistory = mutableListOf<CardHistoryEntity>()
+        val conflictDiffHistory = mutableListOf<CardHistoryEntity>()
 
         var nextDate = target.eventDate
         var nextTime = target.eventTime
         var nextVenue = target.venue
         var nextStatus = target.status
-        var conflictDetected = false
+        var editedFieldConflict = false
+        var confirmedCardConflict = false
+        var cancelConflict = false
 
         if (extracted.actionIntent == ExtractedActionIntent.CANCEL) {
             if (target.status != CardStatus.CANCELLED.name) {
-                if (CardField.STATUS in editedFields) {
-                    conflictDetected = true
+                if (CardField.STATUS in editedFields || isUserConfirmedCard) {
+                    if (CardField.STATUS in editedFields) editedFieldConflict = true
+                    if (isUserConfirmedCard) confirmedCardConflict = true
+                    cancelConflict = true
+                    conflictDiffHistory.add(
+                        historyEntry(
+                            CardField.STATUS,
+                            target.status,
+                            CardStatus.CANCELLED.name,
+                            sender,
+                            sentAtMillis,
+                            excerpt,
+                            "${actionGroupId}_conflict"
+                        )
+                    )
                 } else {
-                    history.add(
+                    pendingHistory.add(
                         historyEntry(
                             CardField.STATUS,
                             target.status,
@@ -335,10 +376,23 @@ object CardReconciler {
         } else {
             val incDate = extracted.eventDateIso
             if (incDate != null && incDate != target.eventDate) {
-                if (CardField.DATE in editedFields) {
-                    conflictDetected = true
+                val protectsDate = CardField.DATE in editedFields || (isUserConfirmedCard && target.eventDate != null)
+                if (protectsDate) {
+                    if (CardField.DATE in editedFields) editedFieldConflict = true
+                    if (isUserConfirmedCard && target.eventDate != null) confirmedCardConflict = true
+                    conflictDiffHistory.add(
+                        historyEntry(
+                            CardField.DATE,
+                            target.eventDate,
+                            incDate,
+                            sender,
+                            sentAtMillis,
+                            excerpt,
+                            "${actionGroupId}_conflict"
+                        )
+                    )
                 } else {
-                    history.add(
+                    pendingHistory.add(
                         historyEntry(
                             CardField.DATE,
                             target.eventDate,
@@ -355,10 +409,23 @@ object CardReconciler {
 
             val incTime = extracted.eventTime24h
             if (incTime != null && incTime != target.eventTime) {
-                if (CardField.TIME in editedFields) {
-                    conflictDetected = true
+                val protectsTime = CardField.TIME in editedFields || (isUserConfirmedCard && target.eventTime != null)
+                if (protectsTime) {
+                    if (CardField.TIME in editedFields) editedFieldConflict = true
+                    if (isUserConfirmedCard && target.eventTime != null) confirmedCardConflict = true
+                    conflictDiffHistory.add(
+                        historyEntry(
+                            CardField.TIME,
+                            target.eventTime,
+                            incTime,
+                            sender,
+                            sentAtMillis,
+                            excerpt,
+                            "${actionGroupId}_conflict"
+                        )
+                    )
                 } else {
-                    history.add(
+                    pendingHistory.add(
                         historyEntry(
                             CardField.TIME,
                             target.eventTime,
@@ -375,10 +442,24 @@ object CardReconciler {
 
             val incVenue = extracted.venue
             if (incVenue != null && !incVenue.equals(target.venue, ignoreCase = true)) {
-                if (CardField.VENUE in editedFields) {
-                    conflictDetected = true
+                val protectsVenue = CardField.VENUE in editedFields ||
+                    (isUserConfirmedCard && !target.venue.isNullOrBlank())
+                if (protectsVenue) {
+                    if (CardField.VENUE in editedFields) editedFieldConflict = true
+                    if (isUserConfirmedCard && !target.venue.isNullOrBlank()) confirmedCardConflict = true
+                    conflictDiffHistory.add(
+                        historyEntry(
+                            CardField.VENUE,
+                            target.venue,
+                            incVenue,
+                            sender,
+                            sentAtMillis,
+                            excerpt,
+                            "${actionGroupId}_conflict"
+                        )
+                    )
                 } else {
-                    history.add(
+                    pendingHistory.add(
                         historyEntry(
                             CardField.VENUE,
                             target.venue,
@@ -395,9 +476,9 @@ object CardReconciler {
 
             if (extracted.status == CardStatus.CONFIRMED && target.status == CardStatus.UNCONFIRMED.name) {
                 if (CardField.STATUS in editedFields) {
-                    conflictDetected = true
+                    editedFieldConflict = true
                 } else {
-                    history.add(
+                    pendingHistory.add(
                         historyEntry(
                             CardField.STATUS,
                             target.status,
@@ -411,6 +492,14 @@ object CardReconciler {
                     nextStatus = CardStatus.CONFIRMED.name
                 }
             }
+        }
+
+        val conflictDetected = editedFieldConflict || confirmedCardConflict
+        // Do not partially mutate a user-confirmed card from a message that also conflicts with it.
+        val history = if (isUserConfirmedCard && conflictDetected) {
+            emptyList()
+        } else {
+            pendingHistory
         }
 
         val updatedCard = if (history.isNotEmpty()) {
@@ -438,12 +527,22 @@ object CardReconciler {
         val conflictCard: ScheduleCardEntity?
         val conflictHistory: List<CardHistoryEntity>
         if (conflictDetected) {
+            val conflictReason = when {
+                editedFieldConflict -> REASON_USER_EDIT_CONFLICT
+                cancelConflict -> REASON_CONFIRMED_CANCEL_CONFLICT
+                else -> REASON_CONFIRMED_CARD_CONFLICT
+            }
+            val conflictTitle = if (cancelConflict) {
+                "${target.title} (cancellation?)"
+            } else {
+                "${target.title} (incoming change)"
+            }
             conflictCard = ScheduleCardEntity(
                 type = extracted.type.name,
-                title = "${target.title} (incoming change)",
-                eventDate = extracted.eventDateIso ?: nextDate,
-                eventTime = extracted.eventTime24h ?: nextTime,
-                venue = extracted.venue ?: nextVenue,
+                title = conflictTitle,
+                eventDate = extracted.eventDateIso ?: if (history.isNotEmpty()) nextDate else target.eventDate,
+                eventTime = extracted.eventTime24h ?: if (history.isNotEmpty()) nextTime else target.eventTime,
+                venue = extracted.venue ?: if (history.isNotEmpty()) nextVenue else target.venue,
                 status = CardStatus.NEEDS_REVIEW.name,
                 subject = target.subject,
                 groupId = target.groupId,
@@ -453,7 +552,7 @@ object CardReconciler {
                 sourceTime = sentAtMillis,
                 sourceExcerpt = excerpt,
                 sourceMessageHash = sourceMessageHash,
-                reviewReason = "USER_EDIT_CONFLICT",
+                reviewReason = conflictReason,
                 candidateCardIds = target.id.toString(),
                 createdAt = sentAtMillis,
                 updatedAt = sentAtMillis
@@ -463,7 +562,7 @@ object CardReconciler {
                     cardId = 0,
                     fieldChanged = CardField.CREATED.name,
                     oldValue = null,
-                    newValue = "USER_EDIT_CONFLICT",
+                    newValue = conflictReason,
                     sourceSender = sender,
                     sourceTime = sentAtMillis,
                     sourceExcerpt = excerpt,
@@ -471,7 +570,7 @@ object CardReconciler {
                     actionGroupId = "${actionGroupId}_conflict",
                     createdAt = sentAtMillis
                 )
-            )
+            ) + conflictDiffHistory
         } else {
             conflictCard = null
             conflictHistory = emptyList()

@@ -28,6 +28,8 @@ import com.groupchaos.app.cards.CardPresentationLogic
 import com.groupchaos.app.cards.CardStatus
 import com.groupchaos.app.cards.CardType
 import com.groupchaos.app.cards.DeadlineUrgencyGroup
+import com.groupchaos.app.data.db.ContextFeedbackEntity
+import com.groupchaos.app.data.db.ContextLinkEntity
 import com.groupchaos.app.data.db.ScheduleCardEntity
 import com.groupchaos.app.data.db.ScheduleCardWithHistory
 import com.groupchaos.app.ui.components.EmptyStateCard
@@ -52,6 +54,11 @@ fun DeadlinesScreen(
     targetCardId: Long? = null,
     targetCardNonce: Long = 0L,
     onConsumeTargetCard: () -> Unit = {},
+    contextLinksByCardId: Map<Long, List<ContextLinkEntity>> = emptyMap(),
+    contextFeedbackByCardId: Map<Long, List<ContextFeedbackEntity>> = emptyMap(),
+    groupsWithAvailableMessages: Set<Long> = emptySet(),
+    onSubmitContextFeedback: (Long, Boolean) -> Unit = { _, _ -> },
+    onInspectGroupMessages: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val extended = GroupChaosThemeTokens.colors
@@ -191,7 +198,12 @@ fun DeadlinesScreen(
                         onAddToCalendar = onAddToCalendar,
                         onAcknowledgeCalendarWarning = onAcknowledgeCalendarWarning,
                         onToggleCompleted = onToggleDeadlineCompleted,
-                        isHighlighted = item.card.id == highlightedCardId
+                        isHighlighted = item.card.id == highlightedCardId,
+                        contextLinks = contextLinksByCardId[item.card.id].orEmpty(),
+                        recordedContextFeedback = contextFeedbackByCardId[item.card.id].orEmpty(),
+                        hasGroupMessages = item.card.groupId in groupsWithAvailableMessages,
+                        onSubmitContextFeedback = onSubmitContextFeedback,
+                        onInspectGroupMessages = onInspectGroupMessages
                     )
                 }
             }

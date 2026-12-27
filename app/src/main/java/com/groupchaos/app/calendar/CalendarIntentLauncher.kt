@@ -21,13 +21,15 @@ sealed interface CalendarLaunchResult {
  */
 object CalendarIntentLauncher {
 
+    private const val EVENTS_MIME_TYPE = "vnd.android.cursor.dir/event"
+
     fun buildInsertIntent(
         card: ScheduleCardEntity,
         zoneId: ZoneId = ZoneId.systemDefault()
     ): Intent? {
         val payload = CardCalendarLogic.buildEventPayload(card, zoneId) ?: return null
         return Intent(Intent.ACTION_INSERT).apply {
-            data = CalendarContract.Events.CONTENT_URI
+            setDataAndType(CalendarContract.Events.CONTENT_URI, EVENTS_MIME_TYPE)
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, payload.beginMillis)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, payload.endMillis)
             putExtra(CalendarContract.Events.TITLE, payload.title)

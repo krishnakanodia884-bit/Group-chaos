@@ -13,6 +13,9 @@ interface GroupDao {
     @Query("SELECT * FROM groups ORDER BY is_watched DESC, last_detected_at DESC, group_name ASC")
     fun observeAll(): Flow<List<GroupEntity>>
 
+    @Query("SELECT * FROM groups ORDER BY id ASC")
+    suspend fun getAll(): List<GroupEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(group: GroupEntity): Long
 
@@ -43,6 +46,34 @@ interface GroupDao {
 
 @Dao
 interface MessageDao {
+    @Query("SELECT * FROM messages WHERE dedupe_hash = :hash LIMIT 1")
+    suspend fun findByHash(hash: String): MessageEntity?
+
+    @Query("SELECT * FROM messages WHERE group_id = :groupId AND (message_time < :time OR (message_time = :time AND id < :currentId)) ORDER BY message_time DESC, id DESC LIMIT 1")
+    suspend fun findPreviousInGroup(groupId: Long, time: Long, currentId: Long): MessageEntity?
+
+    /**
+     * Returns up to [limit] same-group context messages within [minTime]..[maxTime] excluding
+     * the current message, ordered newest-first so callers can reverse into chronological
+     * `(message_time ASC, id ASC)` order.
+     */
+    @Query(
+        "SELECT * FROM messages WHERE group_id = :groupId " +
+            "AND message_time BETWEEN :minTime AND :maxTime " +
+            "AND NOT (message_time = :maxTime AND id = :currentId) " +
+            "ORDER BY message_time DESC, id DESC LIMIT :limit"
+    )
+    suspend fun findRecentContextInGroup(
+        groupId: Long,
+        minTime: Long,
+        maxTime: Long,
+        currentId: Long,
+        limit: Int = 10
+    ): List<MessageEntity>
+
+    @Query("UPDATE messages SET importance = :importance WHERE id = :id")
+    suspend fun setImportance(id: Long, importance: Int)
+
     @Query("SELECT * FROM messages ORDER BY message_time DESC, id DESC")
     fun observeAll(): Flow<List<MessageEntity>>
 
@@ -106,6 +137,9 @@ interface VaultDao {
     @Query("SELECT * FROM vault_items ORDER BY timestamp DESC, id DESC")
     fun observeAll(): Flow<List<VaultItemEntity>>
 
+    @Query("SELECT * FROM vault_items ORDER BY timestamp ASC, id ASC")
+    suspend fun getAll(): List<VaultItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(item: VaultItemEntity): Long
 
@@ -136,6 +170,9 @@ interface VaultDao {
     @Query("SELECT EXISTS(SELECT 1 FROM deleted_vault_keys WHERE dedupe_key = :dedupeKey)")
     suspend fun isKeyDeleted(dedupeKey: String): Boolean
 
+    @Query("SELECT * FROM deleted_vault_keys ORDER BY deleted_at ASC")
+    suspend fun getAllDeletedKeys(): List<DeletedVaultKeyEntity>
+
     @Query("DELETE FROM deleted_vault_keys")
     suspend fun deleteAllDeletedKeys()
 
@@ -148,8 +185,14 @@ interface VaultDao {
 
 @Dao
 interface WatchWordDao {
+    @Query("SELECT word FROM watch_words")
+    suspend fun getAllWords(): List<String>
+
     @Query("SELECT * FROM watch_words ORDER BY is_starter ASC, created_at DESC, id DESC")
     fun observeAll(): Flow<List<WatchWordEntity>>
+
+    @Query("SELECT * FROM watch_words ORDER BY id ASC")
+    suspend fun getAll(): List<WatchWordEntity>
 
     @Query("SELECT word FROM watch_words WHERE is_enabled = 1 ORDER BY is_starter ASC, created_at DESC, id DESC")
     suspend fun getEnabledWords(): List<String>
@@ -181,6 +224,10 @@ interface ScheduleCardDao {
     @Transaction
     @Query("SELECT * FROM schedule_cards WHERE merged_into_card_id IS NULL ORDER BY updated_at DESC, id DESC")
     fun observeAllWithHistory(): Flow<List<ScheduleCardWithHistory>>
+
+    @Transaction
+    @Query("SELECT * FROM schedule_cards ORDER BY created_at ASC, id ASC")
+    suspend fun getAllWithHistory(): List<ScheduleCardWithHistory>
 
     @Transaction
     @Query("SELECT * FROM schedule_cards WHERE id = :id LIMIT 1")
@@ -236,6 +283,12 @@ interface ScheduleCardDao {
     @Query("DELETE FROM card_history WHERE id IN (:ids)")
     suspend fun deleteHistoryByIds(ids: List<Long>)
 
+    @Query(
+        "UPDATE card_history SET source_excerpt = '' " +
+            "WHERE source_time < :cutoffMillis AND created_at < :cutoffMillis AND source_excerpt != ''"
+    )
+    suspend fun redactExpiredHistoryExcerpts(cutoffMillis: Long): Int
+
     @Query("DELETE FROM schedule_cards WHERE id = :id")
     suspend fun deleteCardById(id: Long)
 
@@ -244,4 +297,115 @@ interface ScheduleCardDao {
 
     @Query("DELETE FROM schedule_cards")
     suspend fun deleteAllCards()
+}
+
+@Dao
+interface ContextLinkDao {
+    @Query("SELECT * FROM context_links ORDER BY created_at DESC, id DESC")
+    fun observeAll(): Flow<List<ContextLinkEntity>>
+
+    @Query("SELECT * FROM context_links ORDER BY created_at ASC, id ASC")
+    suspend fun getAll(): List<ContextLinkEntity>
+
+    @Query("SELECT * FROM context_links WHERE group_id = :groupId ORDER BY created_at DESC, id DESC")
+    suspend fun findByGroup(groupId: Long): List<ContextLinkEntity>
+
+    @Query("SELECT * FROM context_links WHERE card_id = :cardId ORDER BY created_at ASC, id ASC")
+    suspend fun findByCardId(cardId: Long): List<ContextLinkEntity>
+
+    @Query(
+        "SELECT * FROM context_links WHERE group_id = :groupId " +
+            "AND source_message_hash = :sourceHash ORDER BY created_at ASC, id ASC"
+    )
+    suspend fun findBySourceHash(groupId: Long, sourceHash: String): List<ContextLinkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entity: ContextLinkEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReplace(entity: ContextLinkEntity): Long
+
+    @Query("UPDATE context_links SET processing_state = :state WHERE card_id = :cardId")
+    suspend fun updateStateByCardId(cardId: Long, state: String)
+
+    @Query("UPDATE context_links SET processing_state = :state WHERE id = :id")
+    suspend fun updateStateById(id: Long, state: String)
+
+    @Query("UPDATE context_links SET evidence_summary = :evidenceSummary WHERE id = :id")
+    suspend fun updateEvidenceSummaryById(id: Long, evidenceSummary: String)
+
+    /**
+     * Deletes expired unconfirmed, dismissed, rejected, or orphan context links whose
+     * [ContextLinkEntity.expiresAt] is older than [cutoffMillis].
+     */
+    @Query(
+        "DELETE FROM context_links WHERE expires_at < :cutoffMillis " +
+            "AND (processing_state != 'CONFIRMED' OR card_id IS NULL)"
+    )
+    suspend fun deleteExpired(cutoffMillis: Long): Int
+
+    /**
+     * Redacts copied message text and cue tokens from expired confirmed context links while
+     * preserving non-text association metadata.
+     */
+    @Query(
+        "UPDATE context_links SET evidence_summary = '', cue_token = '' " +
+            "WHERE expires_at < :cutoffMillis AND processing_state = 'CONFIRMED' AND card_id IS NOT NULL " +
+            "AND (evidence_summary != '' OR cue_token != '')"
+    )
+    suspend fun redactExpiredConfirmedEvidence(cutoffMillis: Long): Int
+
+    @Query("DELETE FROM context_links")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ContextFeedbackDao {
+    @Query("SELECT * FROM context_feedback ORDER BY created_at DESC, id DESC")
+    fun observeAll(): Flow<List<ContextFeedbackEntity>>
+
+    @Query("SELECT * FROM context_feedback ORDER BY created_at DESC, id DESC")
+    suspend fun getAll(): List<ContextFeedbackEntity>
+
+    @Query("SELECT * FROM context_feedback WHERE group_id = :groupId ORDER BY created_at DESC, id DESC")
+    suspend fun findForGroup(groupId: Long): List<ContextFeedbackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: ContextFeedbackEntity): Long
+
+    @Query("DELETE FROM context_feedback WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query(
+        "UPDATE context_feedback SET evidence_summary = '' " +
+            "WHERE created_at < :cutoffMillis AND evidence_summary != ''"
+    )
+    suspend fun redactExpiredEvidence(cutoffMillis: Long): Int
+
+    @Query("DELETE FROM context_feedback")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface TrustedSenderDao {
+    @Query("SELECT * FROM trusted_senders ORDER BY created_at DESC, id DESC")
+    fun observeAll(): Flow<List<TrustedSenderEntity>>
+
+    @Query("SELECT * FROM trusted_senders ORDER BY created_at ASC, id ASC")
+    suspend fun getAll(): List<TrustedSenderEntity>
+
+    @Query("SELECT * FROM trusted_senders WHERE group_id = :groupId ORDER BY created_at DESC, id DESC")
+    suspend fun findByGroupId(groupId: Long): List<TrustedSenderEntity>
+
+    @Query("SELECT * FROM trusted_senders WHERE group_id = :groupId AND normalized_sender = :normalizedSender LIMIT 1")
+    suspend fun findByKey(groupId: Long, normalizedSender: String): TrustedSenderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entity: TrustedSenderEntity): Long
+
+    @Query("DELETE FROM trusted_senders WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM trusted_senders")
+    suspend fun deleteAll()
 }

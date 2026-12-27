@@ -37,6 +37,8 @@ import com.groupchaos.app.cards.CardPresentationLogic
 import com.groupchaos.app.cards.CardStatus
 import com.groupchaos.app.cards.CardType
 import com.groupchaos.app.data.GroupWithMessages
+import com.groupchaos.app.data.db.ContextFeedbackEntity
+import com.groupchaos.app.data.db.ContextLinkEntity
 import com.groupchaos.app.data.db.ScheduleCardEntity
 import com.groupchaos.app.data.db.ScheduleCardWithHistory
 import com.groupchaos.app.ui.components.EmptyStateCard
@@ -80,6 +82,10 @@ fun TodayScreen(
     onAcknowledgeCalendarWarning: (Long) -> Unit = {},
     onUndoLastAction: () -> Unit,
     onDismissUndo: () -> Unit,
+    contextLinksByCardId: Map<Long, List<ContextLinkEntity>> = emptyMap(),
+    contextFeedbackByCardId: Map<Long, List<ContextFeedbackEntity>> = emptyMap(),
+    onSubmitContextFeedback: (Long, Boolean) -> Unit = { _, _ -> },
+    onInspectGroupMessages: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val extended = GroupChaosThemeTokens.colors
@@ -97,6 +103,27 @@ fun TodayScreen(
 
     val updatesListState = rememberLazyListState()
     val reviewListState = rememberLazyListState()
+    var localInspectTarget by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+
+    val groupsWithAvailableMessages = remember(groupsWithMessages) {
+        groupsWithMessages.asSequence()
+            .filter { it.messages.isNotEmpty() }
+            .map { it.group.id }
+            .toSet()
+    }
+
+    val effectiveTargetGroupId = targetGroupId ?: localInspectTarget?.first
+    val effectiveTargetNavigationNonce = if (targetGroupId != null) {
+        targetNavigationNonce
+    } else {
+        localInspectTarget?.second ?: 0L
+    }
+
+    val handleInspectGroupMessages: (Long) -> Unit = { groupId ->
+        localInspectTarget = groupId to System.nanoTime()
+        activeSubTab = TodaySubTab.RAW_LOG
+        onInspectGroupMessages(groupId)
+    }
 
     val reviewCards = remember(cardsWithHistory) {
         cardsWithHistory.filter {
@@ -232,9 +259,12 @@ fun TodayScreen(
             TodaySubTab.RAW_LOG -> {
                 MessagesScreen(
                     groupsWithMessages = groupsWithMessages,
-                    targetGroupId = targetGroupId,
-                    targetNavigationNonce = targetNavigationNonce,
-                    onConsumeTargetGroup = onConsumeTargetGroup,
+                    targetGroupId = effectiveTargetGroupId,
+                    targetNavigationNonce = effectiveTargetNavigationNonce,
+                    onConsumeTargetGroup = {
+                        localInspectTarget = null
+                        onConsumeTargetGroup()
+                    },
                     onNavigateToGroups = onNavigateToGroups,
                     onImportChatFile = onImportChatFile,
                     modifier = Modifier.weight(1f)
@@ -290,7 +320,12 @@ fun TodayScreen(
                                 onDismiss = onDismissCard,
                                 onAddToCalendar = onAddToCalendar,
                                 onAcknowledgeCalendarWarning = onAcknowledgeCalendarWarning,
-                                isHighlighted = item.card.id == highlightedCardId
+                                isHighlighted = item.card.id == highlightedCardId,
+                                contextLinks = contextLinksByCardId[item.card.id].orEmpty(),
+                                recordedContextFeedback = contextFeedbackByCardId[item.card.id].orEmpty(),
+                                hasGroupMessages = item.card.groupId in groupsWithAvailableMessages,
+                                onSubmitContextFeedback = onSubmitContextFeedback,
+                                onInspectGroupMessages = handleInspectGroupMessages
                             )
                         }
                     }
@@ -451,7 +486,12 @@ fun TodayScreen(
                                 onDismiss = onDismissCard,
                                 onAddToCalendar = onAddToCalendar,
                                 onAcknowledgeCalendarWarning = onAcknowledgeCalendarWarning,
-                                isHighlighted = item.card.id == highlightedCardId
+                                isHighlighted = item.card.id == highlightedCardId,
+                                contextLinks = contextLinksByCardId[item.card.id].orEmpty(),
+                                recordedContextFeedback = contextFeedbackByCardId[item.card.id].orEmpty(),
+                                hasGroupMessages = item.card.groupId in groupsWithAvailableMessages,
+                                onSubmitContextFeedback = onSubmitContextFeedback,
+                                onInspectGroupMessages = handleInspectGroupMessages
                             )
                         }
                     }

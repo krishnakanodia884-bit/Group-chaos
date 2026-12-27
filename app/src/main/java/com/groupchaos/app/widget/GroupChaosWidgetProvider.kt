@@ -176,7 +176,7 @@ class GroupChaosWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun buildRemoteViews(
+        internal fun buildRemoteViews(
             context: Context,
             snapshot: WidgetSnapshot
         ): RemoteViews {

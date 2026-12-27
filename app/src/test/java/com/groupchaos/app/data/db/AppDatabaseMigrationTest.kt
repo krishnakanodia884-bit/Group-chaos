@@ -63,6 +63,22 @@ class AppDatabaseMigrationTest {
     )
 
     @Test
+    fun migrate10To11PreservesMessagesAndDefaultsImportance() {
+        val name = "migration-10-11-test"
+        helper.createDatabase(name, 10).use { db ->
+            db.execSQL("INSERT INTO groups (id, package_name, group_name, subject, is_watched, last_detected_at) VALUES (1, 'com.whatsapp', 'Example', '', 1, 1)")
+            db.execSQL("INSERT INTO messages (id, group_id, package_name, group_name, sender, text, message_time, captured_at, dedupe_hash) VALUES (1, 1, 'com.whatsapp', 'Example', 'Test', 'hello', 1, 1, 'testhash')")
+        }
+        helper.runMigrationsAndValidate(name, 11, true, AppDatabase.MIGRATION_10_11).use { db ->
+            db.query("SELECT text, importance FROM messages WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("hello", c.getString(0))
+                assertEquals(0, c.getInt(1))
+            }
+        }
+    }
+
+    @Test
     fun migrate1To5PreservesPhase1RowsAcrossAllUpgrades() {
         val dbName = "migration-1-to-5-test.db"
 
@@ -120,7 +136,11 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_6_7,
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
-                AppDatabase.MIGRATION_9_10
+                AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14
             )
             .allowMainThreadQueries()
             .build()
@@ -398,7 +418,11 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_6_7,
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
-                AppDatabase.MIGRATION_9_10
+                AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14
             )
             .allowMainThreadQueries()
             .build()
@@ -529,7 +553,11 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_6_7,
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
-                AppDatabase.MIGRATION_9_10
+                AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14
             )
             .allowMainThreadQueries()
             .build()
@@ -697,7 +725,11 @@ class AppDatabaseMigrationTest {
             .addMigrations(
                 AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9,
-                AppDatabase.MIGRATION_9_10
+                AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14
             )
             .allowMainThreadQueries()
             .build()
@@ -760,7 +792,7 @@ class AppDatabaseMigrationTest {
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10)
+            .addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14)
             .allowMainThreadQueries()
             .build()
         try {
@@ -881,7 +913,7 @@ class AppDatabaseMigrationTest {
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_9_10)
+            .addMigrations(AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14)
             .allowMainThreadQueries()
             .build()
         try {
@@ -1204,6 +1236,460 @@ class AppDatabaseMigrationTest {
             assertTrue(hasSnapshotDivergence(afterConfirm))
             assertTrue(repo.undoCardAction(confirmUndo!!))
             assertFalse(hasSnapshotDivergence(dao.findById(unconfirmedId)!!))
+        } finally {
+            roomDb.close()
+        }
+    }
+
+    @Test
+    fun migrate11To12PreservesExistingRowsAndCreatesContextTables() {
+        val dbName = "migration-11-to-12-test.db"
+        val baseTime = 1_800_000_000_000L
+        val retentionMs = TimeUnit.HOURS.toMillis(72)
+
+        helper.createDatabase(dbName, 11).use { v11Db ->
+            v11Db.execSQL(
+                """
+                INSERT INTO groups (id, package_name, group_name, subject, is_watched, last_captured_at, last_live_captured_at, last_imported_at, last_detected_at)
+                VALUES
+                    (1, 'com.whatsapp', 'Demo OS Lab', 'OS', 1, $baseTime, $baseTime, NULL, $baseTime),
+                    (2, 'com.whatsapp', 'Demo DBMS', 'DBMS', 1, $baseTime, $baseTime, NULL, $baseTime)
+                """.trimIndent()
+            )
+            v11Db.execSQL(
+                """
+                INSERT INTO messages (id, group_id, package_name, group_name, sender, text, message_time, captured_at, dedupe_hash, is_noise, noise_reason, source, content_fingerprint, importance)
+                VALUES
+                    (10, 1, 'com.whatsapp', 'Demo OS Lab', 'Student A', 'There is a class.', ${baseTime - 30_000L}, $baseTime, 'hash_v11_msg_10', 0, NULL, 'NOTIFICATION', 'fp_10', 1),
+                    (11, 1, 'com.whatsapp', 'Demo OS Lab', 'Student B', 'In academic.', $baseTime, $baseTime, 'hash_v11_msg_11', 0, NULL, 'NOTIFICATION', 'fp_11', 0),
+                    (12, 1, 'com.whatsapp', 'Demo OS Lab', 'Student A', 'No, in admin.', $baseTime, $baseTime, 'hash_v11_msg_12', 0, NULL, 'NOTIFICATION', 'fp_12', 0),
+                    (13, 2, 'com.whatsapp', 'Demo DBMS', 'Student C', 'Other group message', $baseTime, $baseTime, 'hash_v11_msg_13', 0, NULL, 'NOTIFICATION', 'fp_13', 0)
+                """.trimIndent()
+            )
+            v11Db.execSQL(
+                """
+                INSERT INTO schedule_cards (id, type, title, event_date, event_time, venue, status, subject, group_id, group_name, confidence, is_completed, source_sender, source_time, source_excerpt, source_message_hash, edited_fields, review_reason, candidate_card_ids, merged_into_card_id, created_at, updated_at)
+                VALUES (7, 'SCHEDULE', 'OS lab', '2026-03-12', '10:00', 'LT-2', 'CONFIRMED', 'OS', 1, 'Demo OS Lab', 'HIGH', 0, 'Prof Rao', $baseTime, 'OS lab confirmed at 10:00 in LT-2', 'hash_v11_card_7', '', NULL, '', NULL, $baseTime, $baseTime)
+                """.trimIndent()
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 12, true, AppDatabase.MIGRATION_11_12).use { db ->
+            db.query("SELECT group_name, is_watched FROM groups WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Demo OS Lab", c.getString(0))
+                assertEquals(1, c.getInt(1))
+            }
+            db.query("SELECT text, importance FROM messages WHERE id = 10").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("There is a class.", c.getString(0))
+                assertEquals(1, c.getInt(1))
+            }
+            db.query("SELECT title, status, venue FROM schedule_cards WHERE id = 7").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("OS lab", c.getString(0))
+                assertEquals(CardStatus.CONFIRMED.name, c.getString(1))
+                assertEquals("LT-2", c.getString(2))
+            }
+        }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            runBlocking {
+                val messageDao = roomDb.messageDao()
+                val cardDao = roomDb.scheduleCardDao()
+                val linkDao = roomDb.contextLinkDao()
+                val feedbackDao = roomDb.contextFeedbackDao()
+
+                // Preserved v11 data via DAOs
+                assertEquals(2, roomDb.groupDao().observeAll().first().size)
+                assertEquals(1, messageDao.getAll().first { it.id == 10L }.importance)
+                assertEquals("LT-2", cardDao.findById(7L)!!.venue)
+
+                // Bounded same-group context lookup excludes current (maxTime, currentId) and other groups,
+                // handles equal timestamps deterministically, and reverses into (messageTime ASC, id ASC).
+                val recentDesc = messageDao.findRecentContextInGroup(
+                    groupId = 1L,
+                    minTime = baseTime - 300_000L,
+                    maxTime = baseTime,
+                    currentId = 12L,
+                    limit = 10
+                )
+                assertEquals(listOf(11L, 10L), recentDesc.map { it.id })
+                assertEquals(listOf(10L, 11L), recentDesc.asReversed().map { it.id })
+
+                val limitedDesc = messageDao.findRecentContextInGroup(
+                    groupId = 1L,
+                    minTime = baseTime - 300_000L,
+                    maxTime = baseTime,
+                    currentId = 12L,
+                    limit = 1
+                )
+                assertEquals(listOf(11L), limitedDesc.map { it.id })
+
+                // ContextLinkDao CRUD, idempotency on (group_id, source_message_hash, relationship_type),
+                // bounded <=120 char evidenceSummary, and 72h expiry without deleting schedule_cards.
+                val longEvidence = CardExcerptFormatter.format(
+                    "There is a class. / In academic. / No, in admin. " +
+                        "Extra trailing text so the stored evidence excerpt stays strictly capped at 120 characters."
+                )
+                assertTrue(longEvidence.length <= CardExcerptFormatter.MAX_EXCERPT_LENGTH)
+
+                val suggestedLink = ContextLinkEntity(
+                    groupId = 1L,
+                    sourceMessageHash = "hash_v11_msg_12",
+                    rootMessageHash = "hash_v11_msg_10",
+                    cardId = 7L,
+                    relationshipType = "CORRECTION",
+                    confidence = CardConfidence.MEDIUM.name,
+                    processingState = ContextLinkEntity.STATE_SUGGESTED,
+                    rejectedValue = "Academic",
+                    proposedValue = "Admin",
+                    evidenceSummary = longEvidence,
+                    cueToken = "no_in",
+                    createdAt = baseTime,
+                    expiresAt = baseTime + retentionMs
+                )
+                val insertedLinkId = linkDao.insertIgnore(suggestedLink)
+                assertTrue(insertedLinkId > 0L)
+                // Duplicate key returns -1L via IGNORE
+                assertEquals(-1L, linkDao.insertIgnore(suggestedLink.copy(proposedValue = "LT-2")))
+
+                // Upsert replaces by unique key
+                val replacedId = linkDao.upsertReplace(suggestedLink.copy(proposedValue = "Admin"))
+                assertTrue(replacedId > 0L)
+                assertEquals(1, linkDao.findByGroup(1L).size)
+                assertEquals(1, linkDao.findByCardId(7L).size)
+                assertEquals(1, linkDao.findBySourceHash(1L, "hash_v11_msg_12").size)
+
+                // Orphan/unconfirmed link expires while confirmed link + schedule_cards stay intact
+                val orphanLink = ContextLinkEntity(
+                    groupId = 1L,
+                    sourceMessageHash = "hash_v11_msg_11",
+                    rootMessageHash = "hash_v11_msg_10",
+                    cardId = null,
+                    relationshipType = "LOCATION_REPLY",
+                    confidence = CardConfidence.LOW.name,
+                    processingState = ContextLinkEntity.STATE_SUGGESTED,
+                    rejectedValue = null,
+                    proposedValue = "Academic",
+                    evidenceSummary = CardExcerptFormatter.format("In academic."),
+                    cueToken = "in_location",
+                    createdAt = baseTime,
+                    expiresAt = baseTime + retentionMs
+                )
+                assertTrue(linkDao.insertIgnore(orphanLink) > 0L)
+
+                linkDao.updateStateByCardId(7L, ContextLinkEntity.STATE_CONFIRMED)
+                assertEquals(
+                    ContextLinkEntity.STATE_CONFIRMED,
+                    linkDao.findByCardId(7L).single().processingState
+                )
+
+                val deletedExpired = linkDao.deleteExpired(baseTime + retentionMs + 1_000L)
+                assertEquals(1, deletedExpired)
+                assertEquals(1, linkDao.observeAll().first().size)
+                assertNotNull(cardDao.findById(7L))
+
+                // ContextFeedbackDao CRUD
+                val fbId = feedbackDao.insert(
+                    ContextFeedbackEntity(
+                        groupId = 1L,
+                        cardId = 7L,
+                        relationshipType = "CORRECTION",
+                        cueToken = "no_in",
+                        verdict = ContextFeedbackEntity.VERDICT_CORRECT,
+                        evidenceSummary = CardExcerptFormatter.format("Academic -> Admin"),
+                        createdAt = baseTime + 2_000L
+                    )
+                )
+                assertTrue(fbId > 0L)
+                assertEquals(1, feedbackDao.getAll().size)
+                assertEquals(1, feedbackDao.findForGroup(1L).size)
+                assertEquals(1, feedbackDao.observeAll().first().size)
+
+                feedbackDao.deleteById(fbId)
+                assertTrue(feedbackDao.getAll().isEmpty())
+
+                feedbackDao.insert(
+                    ContextFeedbackEntity(
+                        groupId = 1L,
+                        cardId = 7L,
+                        relationshipType = "CORRECTION",
+                        cueToken = "no_in",
+                        verdict = ContextFeedbackEntity.VERDICT_WRONG,
+                        evidenceSummary = CardExcerptFormatter.format("Academic -> Admin"),
+                        createdAt = baseTime + 3_000L
+                    )
+                )
+                linkDao.deleteAll()
+                feedbackDao.deleteAll()
+                assertTrue(linkDao.observeAll().first().isEmpty())
+                assertTrue(feedbackDao.getAll().isEmpty())
+            }
+        } finally {
+            roomDb.close()
+        }
+    }
+
+    @Test
+    fun migrate1To12PreservesAllSchemaVersionsAndDataIntegrity() {
+        val dbName = "migration-1-to-12-test.db"
+        val baseTime = 1_750_000_000_000L
+
+        helper.createDatabase(dbName, 1).use { v1Db ->
+            v1Db.execSQL(
+                """
+                INSERT INTO groups (id, package_name, group_name, subject, is_watched, last_captured_at, last_detected_at)
+                VALUES (1, 'com.whatsapp', 'Demo Algo 2026', 'Algo', 1, $baseTime, $baseTime)
+                """.trimIndent()
+            )
+            v1Db.execSQL(
+                """
+                INSERT INTO messages (id, group_id, package_name, group_name, sender, text, message_time, captured_at, dedupe_hash)
+                VALUES (1, 1, 'com.whatsapp', 'Demo Algo 2026', 'CR Priya', 'Algo lecture in LT-3 at 11 AM', $baseTime, $baseTime, 'hash_v1_to_12')
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            14,
+            true,
+            AppDatabase.MIGRATION_1_2,
+            AppDatabase.MIGRATION_2_3,
+            AppDatabase.MIGRATION_3_4,
+            AppDatabase.MIGRATION_4_5,
+            AppDatabase.MIGRATION_5_6,
+            AppDatabase.MIGRATION_6_7,
+            AppDatabase.MIGRATION_7_8,
+            AppDatabase.MIGRATION_8_9,
+            AppDatabase.MIGRATION_9_10,
+            AppDatabase.MIGRATION_10_11,
+            AppDatabase.MIGRATION_11_12,
+            AppDatabase.MIGRATION_12_13,
+            AppDatabase.MIGRATION_13_14
+        )
+        migrated.close()
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(
+                AppDatabase.MIGRATION_1_2,
+                AppDatabase.MIGRATION_2_3,
+                AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5,
+                AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7,
+                AppDatabase.MIGRATION_7_8,
+                AppDatabase.MIGRATION_8_9,
+                AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11,
+                AppDatabase.MIGRATION_11_12,
+                AppDatabase.MIGRATION_12_13,
+                AppDatabase.MIGRATION_13_14
+            )
+            .allowMainThreadQueries()
+            .build()
+        try {
+            runBlocking {
+                val groups = roomDb.groupDao().observeAll().first()
+                assertEquals(1, groups.size)
+                assertEquals("Demo Algo 2026", groups.single().groupName)
+
+                val messages = roomDb.messageDao().getAll()
+                assertEquals(1, messages.size)
+                assertEquals(0, messages.single().importance)
+                assertEquals(MessageSource.NOTIFICATION.name, messages.single().source)
+
+                val watchWords = roomDb.watchWordDao().observeAll().first()
+                assertEquals(KeywordMatcher.STARTER_WORDS.size, watchWords.size)
+
+                val linkId = roomDb.contextLinkDao().insertIgnore(
+                    ContextLinkEntity(
+                        groupId = 1L,
+                        sourceMessageHash = "hash_v1_to_12",
+                        rootMessageHash = "hash_v1_to_12",
+                        cardId = null,
+                        relationshipType = "PROVISIONAL_EVENT",
+                        confidence = CardConfidence.LOW.name,
+                        processingState = ContextLinkEntity.STATE_SUGGESTED,
+                        evidenceSummary = CardExcerptFormatter.format("Algo lecture in LT-3 at 11 AM"),
+                        createdAt = baseTime,
+                        expiresAt = baseTime + TimeUnit.HOURS.toMillis(72)
+                    )
+                )
+                assertTrue(linkId > 0L)
+                assertEquals(1, roomDb.contextLinkDao().observeAll().first().size)
+
+                val feedbackId = roomDb.contextFeedbackDao().insert(
+                    ContextFeedbackEntity(
+                        groupId = 1L,
+                        cardId = null,
+                        relationshipType = "PROVISIONAL_EVENT",
+                        cueToken = "lecture",
+                        verdict = ContextFeedbackEntity.VERDICT_CORRECT,
+                        evidenceSummary = CardExcerptFormatter.format("Algo lecture in LT-3"),
+                        createdAt = baseTime + 1_000L
+                    )
+                )
+                assertTrue(feedbackId > 0L)
+                assertEquals(1, roomDb.contextFeedbackDao().getAll().size)
+
+                roomDb.contextLinkDao().deleteAll()
+                roomDb.contextFeedbackDao().deleteAll()
+                assertTrue(roomDb.contextLinkDao().observeAll().first().isEmpty())
+                assertTrue(roomDb.contextFeedbackDao().getAll().isEmpty())
+            }
+        } finally {
+            roomDb.close()
+        }
+    }
+
+    @Test
+    fun migrate12To13PreservesExistingDataAndEnforces72HourEvidenceCleanup() {
+        val dbName = "migration-12-to-13-test.db"
+        val baseTime = 1_810_000_000_000L
+        val retentionMs = TimeUnit.HOURS.toMillis(72)
+
+        helper.createDatabase(dbName, 12).use { v12Db ->
+            v12Db.execSQL(
+                """
+                INSERT INTO groups (id, package_name, group_name, subject, is_watched, last_captured_at, last_live_captured_at, last_imported_at, last_detected_at)
+                VALUES (1, 'com.whatsapp', 'Demo Migration 12', 'CS', 1, $baseTime, $baseTime, NULL, $baseTime)
+                """.trimIndent()
+            )
+            v12Db.execSQL(
+                """
+                INSERT INTO messages (id, group_id, package_name, group_name, sender, text, message_time, captured_at, dedupe_hash, is_noise, noise_reason, source, content_fingerprint, importance)
+                VALUES (1, 1, 'com.whatsapp', 'Demo Migration 12', 'A', 'There is a class.', $baseTime, $baseTime, 'hash_v12_m1', 0, NULL, 'NOTIFICATION', 'fp_1', 0)
+                """.trimIndent()
+            )
+            v12Db.execSQL(
+                """
+                INSERT INTO schedule_cards (id, type, title, event_date, event_time, venue, status, subject, group_id, group_name, confidence, is_completed, source_sender, source_time, source_excerpt, source_message_hash, edited_fields, review_reason, candidate_card_ids, merged_into_card_id, created_at, updated_at)
+                VALUES (10, 'SCHEDULE', 'CS Class', '2026-08-01', '10:00', 'Admin', 'CONFIRMED', 'CS', 1, 'Demo Migration 12', 'HIGH', 0, 'A', $baseTime, 'There is a class. / No, in Admin.', 'hash_v12_m1', '', NULL, '', NULL, $baseTime, $baseTime)
+                """.trimIndent()
+            )
+            v12Db.execSQL(
+                """
+                INSERT INTO card_history (id, card_id, field_changed, old_value, new_value, source_sender, source_time, source_excerpt, changed_by_user, action_group_id, created_at)
+                VALUES (1, 10, 'VENUE', 'Academic', 'Admin', 'A', $baseTime, 'No, in Admin.', 0, 'hash_v12_m1', $baseTime)
+                """.trimIndent()
+            )
+            v12Db.execSQL(
+                """
+                INSERT INTO context_links (id, group_id, source_message_hash, root_message_hash, card_id, relationship_type, confidence, processing_state, rejected_value, proposed_value, evidence_summary, cue_token, created_at, expires_at)
+                VALUES
+                    (1, 1, 'hash_v12_m2', 'hash_v12_m1', 10, 'CORRECTION', 'LOW', 'CONFIRMED', 'Academic', 'Admin', 'No, in Admin.', 'no in admin', $baseTime, ${baseTime + retentionMs}),
+                    (2, 1, 'hash_v12_m3', 'hash_v12_m1', NULL, 'LOCATION_REPLY', 'LOW', 'SUGGESTED', NULL, 'Academic', 'In Academic.', 'in academic', $baseTime, ${baseTime + retentionMs})
+                """.trimIndent()
+            )
+            v12Db.execSQL(
+                """
+                INSERT INTO context_feedback (id, group_id, card_id, relationship_type, cue_token, verdict, evidence_summary, created_at)
+                VALUES (1, 1, 10, 'CORRECTION', 'no in admin', 'CORRECT', 'No, in Admin.', $baseTime)
+                """.trimIndent()
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 13, true, AppDatabase.MIGRATION_12_13).use { db ->
+            db.query("SELECT title, user_confirmed FROM schedule_cards WHERE id = 10").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("CS Class", c.getString(0))
+                assertEquals(0, c.getInt(1))
+            }
+        }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            runBlocking {
+                val repo = MessageRepository(roomDb)
+                val deleted = repo.deleteExpiredMessages(baseTime + retentionMs + 1_000L)
+                assertEquals(1, deleted)
+                assertTrue(roomDb.messageDao().getAll().isEmpty())
+
+                val cardWithHistory = repo.observeCardsWithHistory().first().single()
+                assertEquals("CS Class", cardWithHistory.card.title)
+                assertTrue(cardWithHistory.history.all { it.sourceExcerpt.isEmpty() })
+
+                val links = roomDb.contextLinkDao().findByGroup(1L)
+                assertEquals(1, links.size)
+                assertEquals(ContextLinkEntity.STATE_CONFIRMED, links.single().processingState)
+                assertEquals("", links.single().evidenceSummary)
+                assertEquals("", links.single().cueToken)
+
+                val fb = roomDb.contextFeedbackDao().getAll().single()
+                assertEquals("no in admin", fb.cueToken)
+                assertEquals("", fb.evidenceSummary)
+            }
+        } finally {
+            roomDb.close()
+        }
+    }
+
+    @Test
+    fun migrate13To14CreatesTrustedSendersPreservesDataAndReevaluates() {
+        val dbName = "migration-13-to-14-test.db"
+        val baseTime = 1_820_000_000_000L
+
+        helper.createDatabase(dbName, 13).use { v13Db ->
+            v13Db.execSQL(
+                """
+                INSERT INTO groups (id, package_name, group_name, subject, is_watched, last_captured_at, last_live_captured_at, last_imported_at, last_detected_at)
+                VALUES (1, 'com.whatsapp', 'Demo Migration 13', 'CS', 1, $baseTime, $baseTime, NULL, $baseTime)
+                """.trimIndent()
+            )
+            v13Db.execSQL(
+                """
+                INSERT INTO messages (id, group_id, package_name, group_name, sender, text, message_time, captured_at, dedupe_hash, is_noise, noise_reason, source, content_fingerprint, importance)
+                VALUES (1, 1, 'com.whatsapp', 'Demo Migration 13', 'CR Aarav', 'ok noted', $baseTime, $baseTime, 'hash_v13_m1', 1, 'ACKNOWLEDGEMENT', 'NOTIFICATION', 'fp_v13_1', 0)
+                """.trimIndent()
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 14, true, AppDatabase.MIGRATION_13_14).use { db ->
+            db.query("SELECT text, is_noise FROM messages WHERE id = 1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("ok noted", c.getString(0))
+                assertEquals(1, c.getInt(1))
+            }
+        }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_13_14)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            runBlocking {
+                val repo = MessageRepository(roomDb)
+                val approved = repo.approveTrustedSender(
+                    groupId = 1L,
+                    groupName = "Demo Migration 13",
+                    senderName = "CR Aarav",
+                    createdAt = baseTime + 1_000L
+                )
+                assertTrue(approved != null)
+                assertEquals(1, repo.observeTrustedSenders().first().size)
+                // Existing terse message from CR Aarav is now rescued cleanly
+                val visible = repo.observeGroupsWithMessages().first().single().visibleMessages
+                assertEquals(1, visible.size)
+                assertEquals("ok noted", visible.single().text)
+
+                repo.deleteTrustedSender(approved!!.id)
+                assertTrue(repo.observeTrustedSenders().first().isEmpty())
+                val hiddenAgain = repo.observeGroupsWithMessages().first().single().hiddenMessages
+                assertEquals(1, hiddenAgain.size)
+            }
         } finally {
             roomDb.close()
         }

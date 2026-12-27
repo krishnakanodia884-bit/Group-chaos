@@ -92,7 +92,7 @@ fun FirstRunPrivacyDialog(
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            text = "100% offline • Zero cloud backup",
+                            text = "Local processing • Optional account backup",
                             style = MaterialTheme.typography.labelMedium,
                             color = extended.onOkContainer
                         )
@@ -120,11 +120,13 @@ fun FirstRunPrivacyDialog(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = extended.onOkContainer
                             )
-                            PrivacyBullet("100% offline: the INTERNET permission is completely removed.")
+                            PrivacyBullet("Community keywords are optional and off by default (uses internet permission). Downloading the curated list sends no chats. Only words you explicitly select are sent with a random request ID for review; words can contain names and cannot be recalled through the app. Messages, senders, groups and links are never sent.")
+                            PrivacyBullet("Optional account backup uses your email for sign-in and sends appearance settings and the watch words you review. Watch words can contain names. Chats, sender and group details, cards and vault entries stay on the phone. You can delete account-owned cloud data in Access.")
+                            PrivacyBullet("Rate limiting stores your IP for 1 hour and successful request IDs for at least 24 hours, cleared on a later successful new submission. IDs in the review queue remain until the developer removes them; provider logs and backups follow Supabase's retention policy.")
                             PrivacyBullet("Only watched groups are saved: every WhatsApp group starts off by default until you turn it on.")
-                            PrivacyBullet("72-hour auto-cleanup: raw chat message text is automatically deleted after 72 hours.")
-                            PrivacyBullet("Vault items and cards keep details such as links, sender, group, time and short source excerpts until deleted.")
-                            PrivacyBullet("Instant wipe: Delete all data in Access erases everything immediately.")
+                            PrivacyBullet("72-hour auto-cleanup: raw chat message text and extra context snippets are deleted or redacted after 72 hours.")
+                            PrivacyBullet("Vault items and cards keep details such as links, sender, group, time and a short <=120-char source excerpt until deleted.")
+                            PrivacyBullet("Delete all data in Access clears locally stored app data; it does not recall words already submitted anonymously.")
                         }
                     }
 

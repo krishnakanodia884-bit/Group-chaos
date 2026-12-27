@@ -8,7 +8,7 @@ Built with React 19, TypeScript, Vite, Tailwind CSS v4, Radix/shadcn primitives,
 
 ### Run Locally
 ```powershell
-cd "C:\Users\Krishna Kanodia\OneDrive\Documents\group-chaos\design-prototype"
+cd design-prototype
 npm install
 npm run dev
 ```
@@ -31,7 +31,7 @@ None required (`.env` is not used; everything runs locally with zero external AP
 
 ### Run Unit Tests & Build Debug APK
 ```powershell
-cd "C:\Users\Krishna Kanodia\OneDrive\Documents\group-chaos"
+cd ..
 .\gradlew.bat testDebugUnitTest assembleDebug
 ```
 

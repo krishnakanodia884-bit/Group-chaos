@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,9 +53,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.groupchaos.app.R
 import com.groupchaos.app.calendar.CalendarStalenessState
@@ -66,6 +70,8 @@ import com.groupchaos.app.cards.CardPresentationLogic
 import com.groupchaos.app.cards.CardStatus
 import com.groupchaos.app.cards.CardType
 import com.groupchaos.app.data.db.CardHistoryEntity
+import com.groupchaos.app.data.db.ContextFeedbackEntity
+import com.groupchaos.app.data.db.ContextLinkEntity
 import com.groupchaos.app.data.db.ScheduleCardEntity
 import com.groupchaos.app.data.db.ScheduleCardWithHistory
 import com.groupchaos.app.ui.components.SelectablePillButton
@@ -74,6 +80,7 @@ import com.groupchaos.app.ui.theme.GroupChaosThemeTokens
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun CardActionUndoBar(
@@ -150,6 +157,11 @@ fun RevisionTicketCard(
     onAcknowledgeCalendarWarning: (Long) -> Unit = {},
     onToggleCompleted: ((Long, Boolean) -> Unit)? = null,
     isHighlighted: Boolean = false,
+    contextLinks: List<ContextLinkEntity> = emptyList(),
+    recordedContextFeedback: List<ContextFeedbackEntity> = emptyList(),
+    hasGroupMessages: Boolean = false,
+    onSubmitContextFeedback: (cardId: Long, isCorrect: Boolean) -> Unit = { _, _ -> },
+    onInspectGroupMessages: (groupId: Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val extended = GroupChaosThemeTokens.colors
@@ -419,7 +431,14 @@ fun RevisionTicketCard(
                             "MULTIPLE_CARDS_MATCH" -> "Several cards in ${card.groupName} could match this update. Choose which card to update:"
                             "AMBIGUOUS_TIME" -> "Ambiguous time (e.g. '2 baje' without AM/PM). Tap Edit to confirm exact time."
                             "USER_EDIT_CONFLICT" -> "Incoming message conflicts with a field you manually edited."
+                            "CONFIRMED_CARD_CONFLICT" -> "Incoming message conflicts with a confirmed card. Review before changing anything."
+                            "CONFIRMED_CANCEL_CONFLICT" -> "Incoming message says this confirmed event is cancelled. Review before cancelling."
                             "SPECULATIVE_UPDATE" -> "Uncertain/unconfirmed update — existing confirmed card stayed unchanged."
+                            "FOLLOW_UP_LOCATION" -> "A nearby message may give the location. Check both messages before confirming."
+                            "MULTI_PERSON_CONTEXT" -> "Combined from nearby messages in ${card.groupName}. Check the source messages before confirming."
+                            "CONTEXT_CORRECTION" -> "A nearby follow-up looks like a correction. Check the earlier value and proposed update before confirming."
+                            "CONTEXT_CONTRADICTION" -> "A nearby message may contradict or cancel this update. Review before changing anything."
+                            "AMBIGUOUS_CONTEXT_TARGET" -> "A nearby reply could apply to multiple active updates in ${card.groupName}. Choose which card to update:"
                             else -> "Details need confirmation before locking this card."
                         }
                         Text(
@@ -453,6 +472,16 @@ fun RevisionTicketCard(
                                 }
                             }
                         }
+                    }
+
+                    if (contextLinks.isNotEmpty()) {
+                        ContextEvidenceSection(
+                            contextLinks = contextLinks,
+                            recordedContextFeedback = recordedContextFeedback,
+                            hasGroupMessages = hasGroupMessages,
+                            onSubmitFeedback = { isCorrect -> onSubmitContextFeedback(card.id, isCorrect) },
+                            onInspectMessages = { onInspectGroupMessages(card.groupId) }
+                        )
                     }
 
                     // Source line + expand toggle
@@ -506,7 +535,10 @@ fun RevisionTicketCard(
                         SourceAndHistoryBox(
                             excerpt = card.sourceExcerpt,
                             history = item.history,
-                            today = today
+                            today = today,
+                            hasGroupMessages = hasGroupMessages,
+                            showInspectButton = contextLinks.isEmpty(),
+                            onInspectGroupMessages = { onInspectGroupMessages(card.groupId) }
                         )
                     }
 
@@ -753,13 +785,251 @@ private fun CalendarOutdatedBanner(
     }
 }
 
+internal fun formatContextRelationshipLabel(relationshipType: String): String {
+    return when (relationshipType.uppercase(Locale.US)) {
+        "PROVISIONAL_EVENT" -> "Initial event"
+        "LOCATION_REPLY" -> "Location follow-up"
+        "TIME_DATE_REPLY" -> "Time/date follow-up"
+        "CORRECTION" -> "Correction"
+        "CONFIRMATION" -> "Confirmation"
+        "CONTRADICTION" -> "Possible contradiction"
+        "AMBIGUOUS_TARGET" -> "Ambiguous target"
+        else -> relationshipType.lowercase(Locale.US)
+            .replace('_', ' ')
+            .replaceFirstChar { it.titlecase(Locale.US) }
+    }
+}
+
+@Composable
+private fun ContextEvidenceSection(
+    contextLinks: List<ContextLinkEntity>,
+    recordedContextFeedback: List<ContextFeedbackEntity>,
+    hasGroupMessages: Boolean,
+    onSubmitFeedback: (Boolean) -> Unit,
+    onInspectMessages: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val extended = GroupChaosThemeTokens.colors
+    val orderedLinks = remember(contextLinks) {
+        contextLinks
+            .sortedWith(compareBy<ContextLinkEntity> { it.createdAt }.thenBy { it.id })
+            .distinctBy {
+                listOf(
+                    it.relationshipType,
+                    it.rejectedValue.orEmpty(),
+                    it.proposedValue.orEmpty(),
+                    it.evidenceSummary
+                )
+            }
+    }
+    val latestVerdict = remember(recordedContextFeedback) {
+        recordedContextFeedback
+            .maxWithOrNull(compareBy<ContextFeedbackEntity> { it.createdAt }.thenBy { it.id })
+            ?.verdict
+    }
+    val isWrongSelected = latestVerdict == ContextFeedbackEntity.VERDICT_WRONG ||
+        (latestVerdict == null && contextLinks.any { it.processingState == ContextLinkEntity.STATE_REJECTED_BY_USER })
+    val isCorrectSelected = latestVerdict == ContextFeedbackEntity.VERDICT_CORRECT
+    val isLinkConfirmedOnly = !isWrongSelected && !isCorrectSelected &&
+        contextLinks.all { it.processingState == ContextLinkEntity.STATE_CONFIRMED }
+
+    val stateLabel = when {
+        isWrongSelected -> "Marked wrong"
+        isCorrectSelected -> "Marked correct"
+        isLinkConfirmedOnly -> "Link confirmed"
+        else -> "Needs check"
+    }
+    val stateContainer = when {
+        isWrongSelected -> MaterialTheme.colorScheme.errorContainer
+        isCorrectSelected || isLinkConfirmedOnly -> extended.okContainer
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val stateContent = when {
+        isWrongSelected -> MaterialTheme.colorScheme.onErrorContainer
+        isCorrectSelected || isLinkConfirmedOnly -> extended.onOkContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Surface(
+        color = extended.cardTint,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, extended.border),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Linked context (${orderedLinks.size})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = extended.primaryText
+                )
+                StatusPill(
+                    label = stateLabel,
+                    containerColor = stateContainer,
+                    contentColor = stateContent
+                )
+            }
+
+            orderedLinks.forEachIndexed { index, link ->
+                key(link.id, link.relationshipType, link.evidenceSummary) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        StatusPill(
+                            label = formatContextRelationshipLabel(link.relationshipType),
+                            containerColor = extended.surfaceSubtle,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            borderColor = extended.border
+                        )
+                        val rejected = link.rejectedValue?.trim()?.takeIf { it.isNotEmpty() }
+                        val proposed = link.proposedValue?.trim()?.takeIf { it.isNotEmpty() }
+                        if (rejected != null && proposed != null) {
+                            val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+                            val onSurface = MaterialTheme.colorScheme.onSurface
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(
+                                        SpanStyle(
+                                            textDecoration = TextDecoration.LineThrough,
+                                            color = onSurfaceVariant
+                                        )
+                                    ) {
+                                        append(rejected)
+                                    }
+                                    append(" -> ")
+                                    withStyle(
+                                        SpanStyle(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = onSurface
+                                        )
+                                    ) {
+                                        append(proposed)
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        } else if (proposed != null) {
+                            Text(
+                                text = "Proposed: $proposed",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        } else if (rejected != null) {
+                            Text(
+                                text = "Previous: $rejected",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                    }
+
+                    val boundedEvidence = remember(link.evidenceSummary) {
+                        CardExcerptFormatter.format(link.evidenceSummary)
+                    }
+                    if (boundedEvidence.isNotEmpty()) {
+                        Text(
+                            text = "\"$boundedEvidence\"",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (boundedEvidence.endsWith("…")) {
+                            Text(
+                                text = "Excerpt trimmed to 120 chars (…)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Source snippet removed after 72h.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    }
+                }
+                if (index < orderedLinks.lastIndex) {
+                    HorizontalDivider(color = extended.border)
+                }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SelectablePillButton(
+                    label = "Correct link",
+                    selected = isCorrectSelected,
+                    onClick = { onSubmitFeedback(true) }
+                )
+                SelectablePillButton(
+                    label = "Wrong link",
+                    selected = isWrongSelected,
+                    onClick = { onSubmitFeedback(false) }
+                )
+                if (hasGroupMessages) {
+                    OutlinedButton(
+                        onClick = onInspectMessages,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, extended.borderStrong),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = extended.primaryText
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "Inspect messages",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+
+            val helperCopy = when {
+                isWrongSelected -> "Saved locally as wrong link — source messages stay visible."
+                isCorrectSelected -> "Saved on this phone only — source messages stay visible."
+                !hasGroupMessages && orderedLinks.all { it.evidenceSummary.isBlank() } ->
+                    "Source messages and context snippets expired after 72h."
+                !hasGroupMessages -> "Raw source messages expired after 72h; <=120 char evidence stays saved locally."
+                else -> null
+            }
+            if (helperCopy != null) {
+                Text(
+                    text = helperCopy,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SourceAndHistoryBox(
     excerpt: String,
     history: List<CardHistoryEntity>,
-    today: LocalDate
+    today: LocalDate,
+    hasGroupMessages: Boolean = false,
+    showInspectButton: Boolean = false,
+    onInspectGroupMessages: () -> Unit = {}
 ) {
     val extended = GroupChaosThemeTokens.colors
+    val boundedExcerpt = remember(excerpt) { CardExcerptFormatter.format(excerpt) }
     val sorted = remember(history) {
         history.sortedWith(
             compareByDescending<CardHistoryEntity> { it.createdAt }
@@ -776,11 +1046,44 @@ private fun SourceAndHistoryBox(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = "\"$excerpt\"",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            if (boundedExcerpt.isNotEmpty()) {
+                Text(
+                    text = "\"$boundedExcerpt\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (boundedExcerpt.endsWith("…")) {
+                    Text(
+                        text = "Source excerpt trimmed to 120 chars (…)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Text(
+                    text = "Source excerpt unavailable.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (showInspectButton && hasGroupMessages) {
+                OutlinedButton(
+                    onClick = onInspectGroupMessages,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, extended.borderStrong),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = extended.primaryText
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "Inspect messages",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             if (sorted.isNotEmpty()) {
                 HorizontalDivider(color = extended.border)
                 Text(

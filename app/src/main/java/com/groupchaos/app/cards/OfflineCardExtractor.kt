@@ -72,7 +72,15 @@ object OfflineCardExtractor {
         """\b(?:cancelled|canceled|called\s+off|stand\s+cancelled)\b""",
         RegexOption.IGNORE_CASE
     )
+    private val NEGATED_CANCEL_REGEX = Regex(
+        """\b(?:not|isn't|aren't|wasn't|weren't|won't|wouldn't|hasn't|haven't|ain't|never|no\s+longer|nahi|nahin|mat)\s+(?:be\s+|been\s+|being\s+|getting\s+|get\s+)?(?:cancelled|canceled|called\s+off|stand\s+cancelled)\b|\b(?:cancelled|canceled|cancel)\s+(?:nahi|nahin|mat)\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val POSTPONED_REGEX = Regex("""\bpostponed\b""", RegexOption.IGNORE_CASE)
+    private val NEGATED_POSTPONED_REGEX = Regex(
+        """\b(?:not|isn't|aren't|wasn't|weren't|won't|wouldn't|hasn't|haven't|ain't|never|no\s+longer|nahi|nahin|mat)\s+(?:be\s+|been\s+|being\s+|getting\s+|get\s+)?postponed\b|\bpostponed?\s+(?:nahi|nahin|mat)\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     private val DEADLINE_REGEX = Regex(
         """\b(?:deadline|last\s+date|due|submission|submissions|submit|upload|uploaded|closes|close|closing|extended|extend|roster|registration|turn\s+in|hand\s+in|homework|hw|worksheet)\b""",
@@ -106,6 +114,11 @@ object OfflineCardExtractor {
 
     private val LOGISTICS_ACTION_REGEX = Regex(
         """\b(?:shifted|shift|moved|move|rescheduled|reschedule|cancelled|canceled|postponed|extended|extend|scheduled|planned|due|send|bhej|bhejna|bhejo|fill|submit|upload|closes|last\s+date|seating\s+plan|venue\s+changed|room\s+changed|changed\s+from|will\s+be\s+held)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val CONCRETE_UPDATE_OR_DEADLINE_ACTION_REGEX = Regex(
+        """\b(?:shifted|shift|moved|move|rescheduled|reschedule|cancelled|canceled|postponed|extended|extend|due|send|bhej|bhejna|bhejo|fill|submit|upload|closes|last\s+date|seating\s+plan|venue\s+changed|room\s+changed|changed\s+from|will\s+be\s+held)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -167,6 +180,10 @@ object OfflineCardExtractor {
         """(?i)(?:\b(subah|morning|dopahar|afternoon|sham|shaam|evening|raat|night)\s+)?(\d{1,2})(?::(\d{2}))?\s*baje\b(?:\s+(am|pm|subah|morning|dopahar|afternoon|sham|shaam|evening|raat|night))?"""
     )
 
+    private val BARE_HOUR_TIME_REGEX = Regex(
+        """(?i)(?:\b(?:at|around|shifted\s+to|moved\s+to|rescheduled\s+to|changed\s+to)\s+|@\s*)(1[0-2]|[1-9])\b(?![:\d/\-%]|\.\d|(?:st|nd|rd|th)\b|\s*(?:a\.?\s*m\.?|p\.?\s*m\.?|baje|hrs?|hours?|mins?|minutes?|sec(?:ond)?s?|days?|weeks?|months?|years?|marks?|points?|questions?|pages?|slides?|students?|people|groups?|teams?|batches?|things?|items?|topics?|chapters?|units?|modules?|exercises?|assignments?|labs?|classes?|sessions?|problems?|examples?|files?|links?|forms?|records?|places?|times?|ways?|steps?|levels?|floors?|rooms?|halls?|blocks?|seats?|percent|km|m|cm|mm|mb|gb|kb)\b)"""
+    )
+
     private val VENUE_PATTERNS = listOf(
         Regex("""\bExamination\s+Hall\s+[A-Z0-9-]+\b""", RegexOption.IGNORE_CASE),
         Regex("""\bBlock\s+[A-Z0-9]+\s+Lab\s*[-\s]?\s*\d+\b""", RegexOption.IGNORE_CASE),
@@ -185,7 +202,7 @@ object OfflineCardExtractor {
     )
 
     private val CONVERSATIONAL_DENIAL_START_REGEX = Regex(
-        """^(?:nahi|nope|no\b|thanks|thank\s+you|good\s+(?:morning|night|evening))\b""",
+        """^(?:nahi|nahin|nhi|nai|nope|no\b|thanks|thank\s+you|good\s+(?:morning|night|evening)|sorry|wait|oops|my\s+bad)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -236,13 +253,37 @@ object OfflineCardExtractor {
             return null
         }
 
-        val isCancelWord = CANCEL_REGEX.containsMatchIn(cleaned)
-        val isPostponedWord = POSTPONED_REGEX.containsMatchIn(cleaned)
+        val isNegatedCancel = NEGATED_CANCEL_REGEX.containsMatchIn(cleaned)
+        val isNegatedPostponed = NEGATED_POSTPONED_REGEX.containsMatchIn(cleaned)
+        val isCancelWord = CANCEL_REGEX.containsMatchIn(cleaned) && !isNegatedCancel
+        val isPostponedWord = POSTPONED_REGEX.containsMatchIn(cleaned) && !isNegatedPostponed
         val baseDate = Instant.ofEpochMilli(sentAtMillis).atZone(zoneId).toLocalDate()
 
         val dates = extractDates(cleaned, lower, baseDate)
         val times = extractTimes(cleaned)
         val venues = extractVenues(cleaned)
+        val cleanedWithoutVenues = stripVenuesForEventCheck(cleaned)
+        val hasEventOutsideVenues = EVENT_NOUN_REGEX.containsMatchIn(cleanedWithoutVenues)
+        val hasActionOutsideVenues = LOGISTICS_ACTION_REGEX.containsMatchIn(cleanedWithoutVenues)
+
+        if (!hasEventOutsideVenues &&
+            !hasActionOutsideVenues &&
+            times.targetTime24h == null &&
+            !isCancelWord &&
+            !isPostponedWord
+        ) {
+            return null
+        }
+
+        if ((isNegatedCancel || isNegatedPostponed) &&
+            !isCancelWord &&
+            !isPostponedWord &&
+            times.targetTime24h == null &&
+            times.ambiguousTimeRaw == null &&
+            venues.targetVenue == null
+        ) {
+            return null
+        }
 
         val type = classifyType(cleaned, isCancelWord)
         val title = extractTitle(cleaned, lower, subject, venues)
@@ -253,26 +294,41 @@ object OfflineCardExtractor {
             lower.contains("time decide") ||
             lower.contains("to be decided")
 
-        if (isSpeculative && !isPlannedUncertain &&
-            (LOGISTICS_ACTION_REGEX.containsMatchIn(cleaned) || isCancelWord)
-        ) {
-            return ExtractedCardCandidate(
-                actionIntent = ExtractedActionIntent.UNCLEAR_NEEDS_REVIEW,
-                type = type,
-                title = title,
-                eventDateIso = null,
-                eventTime24h = null,
-                ambiguousTimeRaw = null,
-                venue = null,
-                status = CardStatus.NEEDS_REVIEW,
-                confidence = CardConfidence.LOW,
-                reviewReason = "SPECULATIVE_UPDATE",
-                previousDateHint = null,
-                previousTimeHint = null,
-                previousVenueHint = null,
-                topicTokens = topicTokens
-            )
+        if (isSpeculative && !isPlannedUncertain) {
+            return if (hasActionOutsideVenues || isCancelWord) {
+                ExtractedCardCandidate(
+                    actionIntent = ExtractedActionIntent.UNCLEAR_NEEDS_REVIEW,
+                    type = type,
+                    title = title,
+                    eventDateIso = null,
+                    eventTime24h = null,
+                    ambiguousTimeRaw = null,
+                    venue = null,
+                    status = CardStatus.NEEDS_REVIEW,
+                    confidence = CardConfidence.LOW,
+                    reviewReason = "SPECULATIVE_UPDATE",
+                    previousDateHint = null,
+                    previousTimeHint = null,
+                    previousVenueHint = null,
+                    topicTokens = topicTokens
+                )
+            } else {
+                null
+            }
         }
+
+        val isBareDateOnlySchedule =
+            type == CardType.SCHEDULE &&
+                dates.targetDateIso != null &&
+                times.targetTime24h == null &&
+                times.ambiguousTimeRaw == null &&
+                venues.targetVenue == null &&
+                !isCancelWord &&
+                !isPostponedWord &&
+                !isPlannedUncertain &&
+                !CONCRETE_UPDATE_OR_DEADLINE_ACTION_REGEX.containsMatchIn(cleanedWithoutVenues)
+
+        if (isBareDateOnlySchedule) return null
 
         val hasConcreteLogisticsCue =
             dates.targetDateIso != null ||
@@ -568,6 +624,7 @@ object OfflineCardExtractor {
             if (hour !in 1..24 || minute !in 0..59) continue
 
             val ctx = beforeCtx.ifEmpty { afterCtx }
+            coveredRanges.add(m.range)
             if (ctx.isNotEmpty()) {
                 val resolved = resolveContextualBaje(hour, minute, ctx)
                 candidates.add(
@@ -589,6 +646,21 @@ object OfflineCardExtractor {
                     )
                 )
             }
+        }
+
+        for (m in BARE_HOUR_TIME_REGEX.findAll(cleaned)) {
+            if (coveredRanges.any { it.first <= m.range.last && m.range.first <= it.last }) continue
+            val hour = m.groupValues[1].toIntOrNull() ?: continue
+            if (hour !in 1..12) continue
+            coveredRanges.add(m.range)
+            candidates.add(
+                TimeCandidate(
+                    startIndex = m.range.first,
+                    endIndex = m.range.last + 1,
+                    time24h = null,
+                    ambiguousRaw = hour.toString()
+                )
+            )
         }
 
         if (candidates.isEmpty()) return ExtractedTimes(null, null, null)
@@ -709,6 +781,14 @@ object OfflineCardExtractor {
         )
     }
 
+    private fun stripVenuesForEventCheck(cleaned: String): String {
+        var stripped = cleaned
+        for (pattern in VENUE_PATTERNS) {
+            stripped = pattern.replace(stripped, " ")
+        }
+        return stripped.replace(Regex("""\s+"""), " ").trim()
+    }
+
     private fun normalizeVenueSpacing(raw: String): String =
         raw.replace(Regex("""\s+"""), " ")
             .replace(Regex("""\s*-\s*"""), "-")
@@ -729,6 +809,7 @@ object OfflineCardExtractor {
             .replace(DATE_TOKEN_WITH_INDEX_REGEX, " ")
             .replace(CLEAR_TIME_REGEX, " ")
             .replace(HINGLISH_BAJE_REGEX, " ")
+            .replace(BARE_HOUR_TIME_REGEX, " ")
             .split(Regex("""\.\s+"""))
             .first()
             .trim()
@@ -772,6 +853,7 @@ object OfflineCardExtractor {
         stripped = DATE_TOKEN_WITH_INDEX_REGEX.replace(stripped, " ")
         stripped = CLEAR_TIME_REGEX.replace(stripped, " ")
         stripped = HINGLISH_BAJE_REGEX.replace(stripped, " ")
+        stripped = BARE_HOUR_TIME_REGEX.replace(stripped, " ")
         return stripped.lowercase(Locale.US)
             .split(Regex("""[^a-z0-9]+"""))
             .map { it.trim() }

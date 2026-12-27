@@ -55,6 +55,8 @@ Visual quality, usability, accessibility and maintainability.
 
 ## Android build and calendar check
 
+Do not run `connectedDebugAndroidTest` against a phone containing data you need: on 26 December 2026 that task uninstalled this app and removed its local data. See `TESTING_AND_FEEDBACK.md` for the direct instrumentation procedure tested afterward.
+
 Use JDK 21 and the Android SDK with platform 37, minor API level 2. Set `sdk.dir` in `local.properties` to your SDK folder. From the project root in PowerShell, run
 
 ```powershell
@@ -64,6 +66,10 @@ Use JDK 21 and the Android SDK with platform 37, minor API level 2. Set `sdk.dir
 ```
 
 Use the same signing key as the installed app to keep its data. If Android rejects the update because the signatures differ, stop and use a build signed with the original key.
+
+For signed release artifacts, configure the existing `keystore.properties` and run `.\gradlew.bat assembleRelease bundleRelease`. The APK is in `app/build/outputs/apk/release/` and the app bundle is in `app/build/outputs/bundle/release/`. Back up the release keystore and its passwords securely. An AAB is intended for app distribution services and cannot be installed directly like an APK.
+
+The installed debug build and the release build use different signing keys. Keep the debug installation and its data until a data-preserving migration is available.
 
 On the vivo Y300, use a made-up test card in a watched group.
 

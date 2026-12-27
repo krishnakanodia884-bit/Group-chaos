@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Group Chaos</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; background: #f4f6f9; color: #131b26; }
+    * { box-sizing: border-box; }
+    body { margin: 0; line-height: 1.6; }
+    header, main, footer { max-width: 72rem; margin: auto; padding: 1.5rem; }
+    header { font-weight: 750; letter-spacing: -.03em; }
+    main { padding-top: clamp(3rem, 8vw, 7rem); padding-bottom: 5rem; }
+    h1 { max-width: 13ch; font-size: clamp(2.8rem, 7vw, 5.5rem); line-height: 1.02; letter-spacing: -.055em; margin: 0 0 1.5rem; }
+    .lead { max-width: 38rem; color: #4a5668; font-size: 1.2rem; }
+    .notice { margin: 2.5rem 0; padding: 1.2rem 1.4rem; border-left: 4px solid #1d4ed8; background: #e8f0fe; max-width: 48rem; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; margin-top: 5rem; }
+    section { border-top: 1px solid #7b8798; padding-top: 1rem; }
+    h2 { font-size: 1.2rem; }
+    a { color: #1849a9; }
+    a:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 4px; }
+    footer { border-top: 1px solid #d5dce6; color: #4a5668; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+    @media (prefers-color-scheme: dark) {
+      :root { background: #0d131b; color: #edf1f6; }
+      .lead, footer { color: #b7c3d2; }
+      .notice { background: #182944; border-color: #6fa8ff; }
+      section { border-color: #637286; }
+      a { color: #82b4ff; }
+    }
+  </style>
+</head>
+<body>
+  <header>Group Chaos</header>
+  <main>
+    <h1>Important updates, easier to find.</h1>
+    <p class="lead">Group Chaos organizes selected WhatsApp group notifications into local schedule changes, deadlines and links.</p>
+    <div class="notice"><strong>Release preparation is in progress.</strong> An installation link will appear here after a release is approved and published.</div>
+    <div class="grid">
+      <section>
+        <h2>What the app reads</h2>
+        <p>With notification access, the app detects WhatsApp group notifications. Groups start off, and you choose which ones to watch. Messages that produce no notification can be missed.</p>
+      </section>
+      <section>
+        <h2>What stays on your phone</h2>
+        <p>Messages and extracted updates are stored locally. Raw message text and extra context snippets are scheduled for deletion or redaction after 72 hours, keeping at most a short excerpt per card. Cards and vault entries remain until deleted. Calendar export sends selected details to your calendar app.</p>
+      </section>
+      <section>
+        <h2>Optional internet use</h2>
+        <p>The app requests internet permission for optional community keywords and optional account backup. Downloading the curated word list sends no chats. If you explicitly choose words to suggest for review, only those selected words and a random request ID are sent—never messages, sender or group fields, or links. Your IP address is stored for 1-hour rate limiting and successful request IDs for at least 24 hours; expired entries are cleared on a later successful new submission. IDs attached to queued words remain until the developer removes them. Submitted words cannot be recalled from the app.</p>
+        <p>Optional account backup uses your email for sign-in and saves only the watch words you select, appearance theme and widget privacy setting. Do not select words containing names, phone numbers, chat text or private information. You can delete the account and account-owned cloud data in the app. Local data is deleted separately.</p>
+      </section>
+      <section>
+        <h2>How to delete data</h2>
+        <p>Open Group Chaos, choose Access, then select Delete all data. You can also remove the app from Android settings.</p>
+      </section>
+      <section>
+        <h2>Installation</h2>
+        <p>Install updates signed with the same key as your existing app to keep its data. When a release is published, verify its SHA-256 checksum against <code>app-release.apk.sha256</code> before installing. Play Protect may warn about or block a downloaded build; never disable Play Protect.</p>
+      </section>
+    </div>
+  </main>
+  <footer>Group Chaos for Android · Developer contact: <a href="mailto:krishnakanodia884@gmail.com">krishnakanodia884@gmail.com</a></footer>
+</body>
+</html>
