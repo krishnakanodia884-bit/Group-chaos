@@ -1,6 +1,6 @@
 # Group Chaos — Setup, Prototype & Phase 1 Delivery Guide
 
-> See the root [README.md](../README.md) for the UI/UX design brief and [PROJECT (1).md](../PROJECT%20(1).md) for the Android Phase 1–4 scope.
+> See the [UI/UX design brief](../docs/project-history/UI_UX_BRIEF.md) and the [original project plan](../docs/project-history/PROJECT%20%281%29.md) for the Android Phase 1–4 scope.
 
 ## 1. Web Design Prototype (`design-prototype/`)
 

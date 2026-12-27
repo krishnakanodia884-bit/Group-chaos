@@ -1,6 +1,6 @@
 # Context implementation review
 
-Reviewed the working tree on 2026-12-26 against `CONTEXT_AND_CORRECTIONS_PLAN.md`. This is a review of the implementation, not an approval to release it.
+Reviewed the working tree on 2026-12-26 against `CONTEXT_AND_CORRECTIONS_PLAN.md` in this folder. This is a review of the implementation, not an approval to release it.
 
 ## Result
 

@@ -1,6 +1,6 @@
 # Group Chaos: plan to resolve the context review findings
 
-Read this plan together with `CONTEXT_AND_CORRECTIONS_PLAN.md`, `PHASE3.md`, `PHASE5.md`, `PRIVACY.md`, and `docs/context-implementation-review.md`. It describes work to do; it does not claim the fixes are already implemented.
+Read this plan together with `CONTEXT_AND_CORRECTIONS_PLAN.md`, `PHASE3.md`, `PHASE5.md`, `../../PRIVACY.md`, and `context-implementation-review.md`. It describes work to do; it does not claim the fixes are already implemented.
 
 ## Goal and non-negotiable behavior
 

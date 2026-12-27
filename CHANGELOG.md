@@ -33,4 +33,4 @@ All notable local release changes for **Group Chaos** are documented here.
 | Test stack (`junit`, `kotlinx-coroutines-test`, `robolectric`, `room-testing`, `androidx-test`, `compose-ui-test`) | `4.13.2` / `1.11.0` / `4.18.1` / `2.8.5` / `1.7.0` | Unit, Room migration, Robolectric & device UI tests | Test-only (`debug` / `test` / `androidTest` — not shipped in release APK/AAB) |
 
 - **Excluded SDKs:** Zero analytics SDKs, zero third-party crash reporters, zero ad SDKs, and zero remote logging SDKs.
-- **Maintenance cadence:** Re-check dependency updates, Room migration coverage, merged release `AndroidManifest.xml` permissions, and [TESTING_AND_FEEDBACK.md](TESTING_AND_FEEDBACK.md) checklist before every release.
+- **Maintenance cadence:** Re-check dependency updates, Room migration coverage, merged release `AndroidManifest.xml` permissions, and the [testing and feedback checklist](docs/project-history/TESTING_AND_FEEDBACK.md) before every release.

@@ -77,7 +77,7 @@ The phase documents capture the original plans; the status below distinguishes i
 | **6 · Distribution** | Signed APK and AAB, release notes, privacy policy, public source, GitHub prerelease and GitHub Pages download page. | Verify a supported install/update route with testers; Google Play registration and submission have not been completed. |
 | **7 · Reliability** | Regression tests, local crash report, private backup/restore, tester feedback guidance, migration coverage and maintenance checklist. | Complete the manual device checklist, second-device testing and upgrade verification. |
 
-For the detailed evidence and limitations, read [PHASE_REVIEW.md](PHASE_REVIEW.md), [RELEASE_READINESS.md](RELEASE_READINESS.md), and [TESTING_AND_FEEDBACK.md](TESTING_AND_FEEDBACK.md).
+For the detailed evidence and limitations, read the [phase review](docs/project-history/PHASE_REVIEW.md), [release readiness report](docs/project-history/RELEASE_READINESS.md), and [testing and feedback guide](docs/project-history/TESTING_AND_FEEDBACK.md). The original plans and task notes are collected in [project history](docs/project-history/README.md).
 
 ## Build from source
 
@@ -113,7 +113,7 @@ The 27 December 2026 review recorded:
 - The backend account-deletion function's **three tests passed**. A synthetic two-user database isolation test passed in a rolled-back transaction.
 - A roughly **18 hour 55 minute** battery observation was recorded; it is not a full 24-hour test.
 
-These results do not establish live capture reliability or prove every device works. See the [device checklist](TESTING_AND_FEEDBACK.md) for interactive tests and use invented messages in feedback.
+These results do not establish live capture reliability or prove every device works. See the [device checklist](docs/project-history/TESTING_AND_FEEDBACK.md) for interactive tests and use invented messages in feedback.
 
 **Device data warning:** On 26 December 2026, `connectedDebugAndroidTest` uninstalled the app from the test phone and removed its local data. Do not run it against an installation containing data you need. The testing guide describes a direct instrumentation approach, but test code must still be inspected and important data backed up first.
 
@@ -123,14 +123,11 @@ These results do not establish live capture reliability or prove every device wo
 | --- | --- |
 | `app/` | Android application, resources, Room schemas, unit tests and device tests. |
 | `supabase/` | Optional backend migrations, account-deletion function and backend tests. |
-| `docs/` | GitHub Pages download page, implementation notes and the original UI/UX brief. |
+| `docs/` | GitHub Pages download page, keyword moderation guide and project history. |
+| `docs/project-history/` | Original phase plans, task notes, reviews, testing guidance and the UI/UX brief. |
 | `design-prototype/` | Separate web design prototype; it is not the Android app. |
 | `demo-video/` | Source for the project demonstration video. |
-| `PHASE2.md`–`PHASE7.md` | Original phase plans and acceptance criteria. |
-| `PHASE_REVIEW.md` | Detailed implementation status, evidence and open checks. |
 | `PRIVACY.md` | Privacy information, online features and deletion details. |
-| `RELEASE_READINESS.md` | Signing, distribution, device and policy review material. |
-| `TESTING_AND_FEEDBACK.md` | Safe testing guidance, device checklist and feedback form. |
 
 The project uses Kotlin, Jetpack Compose, Material 3, Room, WorkManager, Android notification APIs, bundled on-device text recognition and optional Supabase services. The prototype and video have their own separate toolchains.
 

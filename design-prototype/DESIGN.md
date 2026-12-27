@@ -2,7 +2,7 @@
 
 **Status:** Step 1 approved; prototype (`design-prototype/`) and Phase 1 Android Compose port (`app/`) implemented and verified.  
 **Scope:** Mobile-first web prototype (`design-prototype/`, React + TypeScript + Vite + Tailwind + shadcn/ui) that settles the visual system before porting natively to Jetpack Compose & Material 3 on Android (target test device: **vivo Y300**).  
-**Sources:** Grounded in [README.md](../README.md), [PROJECT (1).md](../PROJECT%20(1).md), the existing Phase 1 Kotlin screens under `app/src/main/java/com/groupchaos/app/ui/`, **UI/UX Pro Max** (`v2.15.0` local search output), and **Frontend Design** principles.
+**Sources:** Grounded in the [UI/UX brief](../docs/project-history/UI_UX_BRIEF.md), [original project plan](../docs/project-history/PROJECT%20%281%29.md), the existing Phase 1 Kotlin screens under `app/src/main/java/com/groupchaos/app/ui/`, **UI/UX Pro Max** (`v2.15.0` local search output), and **Frontend Design** principles.
 
 ---
 
